@@ -1,0 +1,360 @@
+// ============================================================
+// Poster Scheduler — Prisma schema
+// Layering: routes → controllers → services → repositories → db
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  // Pooled connection (PgBouncer, port 6543) for the app at runtime.
+  url       = env("DATABASE_URL")
+  // Direct connection (port 5432) used by `prisma migrate` / `db push`.
+  // On Supabase this is the Session-pooler/direct string; falls back to
+  // DATABASE_URL if unset (e.g. local Docker Postgres).
+  directUrl = env("DIRECT_URL")
+}
+
+enum Frequency {
+  once
+  daily
+  weekly
+  monthly
+  yearly
+}
+
+enum SheetAuthMode {
+  service_account
+  oauth
+}
+
+enum SetStatus {
+  pending
+  queued
+  sent
+  failed
+  skipped
+}
+
+enum PosterStatus {
+  pending
+  queued
+  sent
+  failed
+  skipped
+}
+
+enum SendStatus {
+  sent
+  failed
+  queued
+  skipped
+}
+
+enum SyncStatus {
+  ok
+  nochange
+  error
+}
+
+enum UserRole {
+  Admin
+  Editor
+  Viewer
+}
+
+model Client {
+  id                String        @id @default(cuid())
+  name              String
+  slug              String        @unique
+  timezone          String        @default("Asia/Kolkata")
+  // WhatsApp number posters are sent to for this client (digits, incl. country code)
+  phone             String?
+
+  // Onboarding details captured from the landing-page lead webhook.
+  email             String?
+  // Subscribed plan name as sent by the landing page (free-form).
+  plan              String?
+  // External lead id from the landing page. Unique → idempotent onboarding
+  // (a retried webhook with the same lead returns the existing client).
+  leadId            String?       @unique
+
+  evolutionUrl      String?
+  evolutionApiKey   String?
+  evolutionInstance String?
+
+  sheetId           String?
+  sheetRange        String?       @default("A1:H")
+  sheetAuthMode     SheetAuthMode @default(service_account)
+  // encrypted at rest (see lib/crypto.ts)
+  googleOAuthRefreshToken String?
+
+  driveFolderId     String?       // created on first sync
+
+  // WhatsApp dispatch format for this client (SocialFormat id). Default resolved in service.
+  waFormatId        String?
+
+  active            Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+
+  templates         PosterTemplate[]
+  posterSets        PosterSet[]
+  posters           Poster[]
+  recipients        Recipient[]
+  sendLogs          SendLog[]
+  syncLogs          SyncLog[]
+  driveAssets       DriveAsset[]
+  assetSchedules    AssetSchedule[]
+  // The inspiration fields (industries) this client draws poster references from.
+  inspirationCategories InspirationCategory[] @relation("ClientInspirationCategories")
+
+  @@index([slug])
+}
+
+// A global "field of inspiration" (e.g. Marketing agency, Construction). Holds a
+// set of reference images + an optional style prompt. Shared across all clients;
+// a client is tagged with one or more categories at creation and posters are
+// generated from a chosen category's references via image-to-image.
+model InspirationCategory {
+  id           String        @id @default(cuid())
+  name         String
+  slug         String        @unique
+  description  String?
+  // Extra prompt text prepended to the user's prompt for every generation in
+  // this category (e.g. "Bold corporate construction-industry branding…").
+  stylePrompt  String?
+  createdAt    DateTime      @default(now())
+
+  inspirations Inspiration[]
+  clients      Client[]      @relation("ClientInspirationCategories")
+
+  @@index([slug])
+}
+
+// A single reference image within a category. Bytes live in the local cache
+// (storage/cache/inspirations/<id>); the row carries metadata only.
+model Inspiration {
+  id          String              @id @default(cuid())
+  categoryId  String
+  category    InspirationCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  fileName    String
+  mimeType    String?
+  width       Int?
+  height      Int?
+  sizeBytes   Int?
+  createdAt   DateTime            @default(now())
+
+  @@index([categoryId])
+}
+
+// A poster image living in the client's Drive folder (uploaded by the team
+// directly, or via the app). This is the "view + send from Drive" workflow —
+// no generation involved.
+model DriveAsset {
+  id             String   @id @default(cuid())
+  clientId       String
+  client         Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  driveFileId    String   @unique
+  fileName       String
+  mimeType       String?
+  webViewLink    String?
+  webContentLink String?
+  thumbnailLink  String?
+  sizeBytes      Int?
+  // 'drive' = discovered by sync, 'upload' = uploaded through the app
+  source         String   @default("drive")
+
+  createdAt      DateTime @default(now())
+  driveModifiedAt DateTime?
+
+  schedules      AssetSchedule[]
+
+  @@index([clientId])
+}
+
+// A scheduled WhatsApp send of a Drive asset to a recipient group.
+model AssetSchedule {
+  id             String     @id @default(cuid())
+  clientId       String
+  client         Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  assetId        String
+  asset          DriveAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  caption        String?
+  // null = all active recipients; otherwise the recipient groupTag to target
+  recipientGroup String?
+  frequency      Frequency  @default(once)
+  scheduledFor   DateTime
+  // next occurrence the scheduler should fire; null when exhausted
+  nextFireAt     DateTime?
+  status         SetStatus  @default(pending)
+  createdAt      DateTime   @default(now())
+
+  @@index([nextFireAt])
+  @@index([clientId, status])
+}
+
+model SocialFormat {
+  id        String   @id @default(cuid())
+  name      String
+  platform  String
+  width     Int
+  height    Int
+  slug      String   @unique
+  isDefault Boolean  @default(false)
+  active    Boolean  @default(true)
+
+  posters   Poster[]
+}
+
+model PosterTemplate {
+  id            String   @id @default(cuid())
+  clientId      String
+  client        Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name          String
+  baseFilePath  String?
+  baseWidth     Int      @default(1080)
+  baseHeight    Int      @default(1080)
+
+  // { top, right, bottom, left } padding (%) the engine must respect
+  safeZoneJson  Json
+  // array of TemplateLayer (see shared/index.ts)
+  layersJson    Json
+  // SocialFormat ids selected by default in the UI
+  defaultFormats String[]
+
+  createdAt     DateTime @default(now())
+
+  posterSets    PosterSet[]
+
+  @@index([clientId])
+}
+
+model PosterSet {
+  id             String     @id @default(cuid())
+  clientId       String
+  client         Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  templateId     String
+  template       PosterTemplate @relation(fields: [templateId], references: [id])
+
+  // hash of the source sheet row — used for diffing / idempotency
+  sourceRowHash  String
+  caption        String?
+  // raw row + merge variables
+  dataJson       Json
+  // recipient group filter for dispatch (from the sheet's recipient_group column)
+  recipientGroup String?
+  scheduledFor   DateTime?
+  // next occurrence the scheduler should fire; advanced after each fire, null when exhausted
+  nextFireAt     DateTime?
+  frequency      Frequency  @default(once)
+  recurrenceRule String?
+  status         SetStatus  @default(pending)
+  createdAt      DateTime   @default(now())
+
+  posters        Poster[]
+  sendLogs       SendLog[]
+
+  @@unique([clientId, sourceRowHash])
+  @@index([clientId, status])
+  @@index([nextFireAt])
+}
+
+model Poster {
+  id               String       @id @default(cuid())
+  setId            String
+  set              PosterSet    @relation(fields: [setId], references: [id], onDelete: Cascade)
+  clientId         String
+  client           Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  formatId         String
+  format           SocialFormat @relation(fields: [formatId], references: [id])
+
+  fileName         String
+  localCachePath   String?
+  driveFileId      String?
+  driveViewUrl     String?
+  driveDownloadUrl String?
+  width            Int
+  height           Int
+  fileSizeBytes    Int?
+
+  status           PosterStatus @default(pending)
+  lastAttemptAt    DateTime?
+  sentAt           DateTime?
+  createdAt        DateTime     @default(now())
+
+  @@unique([setId, formatId])
+  @@index([clientId, status])
+}
+
+model Recipient {
+  id        String   @id @default(cuid())
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name      String
+  phone     String
+  groupTag  String?
+  active    Boolean  @default(true)
+  valid     Boolean  @default(true)
+  lastSentAt DateTime?
+  createdAt DateTime @default(now())
+
+  sendLogs  SendLog[]
+
+  @@index([clientId, groupTag])
+  @@index([clientId, active])
+}
+
+model SendLog {
+  id          String     @id @default(cuid())
+  clientId    String
+  client      Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  setId       String?
+  set         PosterSet? @relation(fields: [setId], references: [id], onDelete: SetNull)
+  recipientId String?
+  recipient   Recipient? @relation(fields: [recipientId], references: [id], onDelete: SetNull)
+
+  phone       String
+  format      String
+  status      SendStatus
+  attempts    Int        @default(1)
+  latencyMs   Int?
+  error       String?
+  createdAt   DateTime   @default(now())
+
+  @@index([clientId, status])
+  @@index([createdAt])
+}
+
+model SyncLog {
+  id        String     @id @default(cuid())
+  clientId  String
+  client    Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  added     Int        @default(0)
+  updated   Int        @default(0)
+  skipped   Int        @default(0)
+  status    SyncStatus
+  durationMs Int?
+  error     String?
+  createdAt DateTime   @default(now())
+
+  @@index([clientId, createdAt])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         UserRole @default(Viewer)
+  // Explicit client grant list for non-admins. Admins (role=Admin) always have
+  // global access regardless of this list; for other roles an empty list means
+  // NO client access (access must be granted explicitly).
+  clientIds    String[]
+  lastActiveAt DateTime?
+  createdAt    DateTime @default(now())
+}

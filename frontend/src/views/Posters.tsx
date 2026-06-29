@@ -1,0 +1,119 @@
+/* ===== Posters — generated poster sets (Sheet → Generate output). View,
+   download, and send. Images render from the local cache. ===== */
+import { useState } from 'react';
+import { Icon } from '../components/Icon';
+import { Page, PageHead, Toolbar, SearchBox, Segmented, StatusPill } from '../components/ui';
+import { AsyncBoundary, Empty } from '../components/Async';
+import { useApp } from '../lib/appContext';
+import { useAsync } from '../lib/useAsync';
+import { Api, cacheUrl, posterDownloadUrl, setZipUrl, saveBlob, type PosterDTO } from '../lib/api';
+import { campaignFromSet } from '../lib/data';
+
+function PosterImg({ poster }: { poster: PosterDTO }) {
+  return (
+    <img src={cacheUrl(poster.id)} alt={poster.fileName} loading="lazy"
+      style={{ width: '100%', height: 150, objectFit: 'cover', display: 'block', background: 'var(--paper-2)' }}
+      onError={(e) => { (e.currentTarget.style.opacity = '0.15'); }} />
+  );
+}
+
+export default function PostersView() {
+  const { client, toast } = useApp();
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('all');
+  const [sel, setSel] = useState<Record<string, boolean>>({});
+  const sets = useAsync(() => Api.posters(client!.id, status), [client?.id, status], { key: `posters:${client?.id}:${status}` });
+
+  if (!client) return <Empty label="Create a client to get started." />;
+  const selCount = Object.values(sel).filter(Boolean).length;
+  const toggle = (k: string) => setSel((s) => ({ ...s, [k]: !s[k] }));
+
+  const downloadSelected = async () => {
+    const posterIds = Object.entries(sel).filter(([, v]) => v).map(([k]) => k);
+    if (!posterIds.length) return;
+    toast(`Building ZIP with ${posterIds.length} posters…`);
+    try {
+      const blob = await Api.bulkDownload(client.id, { posterIds });
+      saveBlob(blob, `posters-${posterIds.length}.zip`);
+    } catch { toast('Download failed'); }
+  };
+
+  return (
+    <Page>
+      <PageHead title="Posters" sub="Generated from your sheet concepts" actions={
+        <button className="btn btn-ghost" onClick={() => sets.refetch()}><Icon name="refresh" size={16} />Refresh</button>
+      } />
+
+      <Toolbar>
+        <SearchBox value={q} onChange={setQ} placeholder="Search sets…" />
+        <Segmented value={status} onChange={setStatus} options={['all', 'sent', 'queued', 'pending', 'failed']} />
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+          {selCount > 0 && <>
+            <span style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600 }}>{selCount} selected</span>
+            <button className="btn btn-ghost btn-sm" onClick={() => setSel({})}>Clear</button>
+            <button className="btn btn-pop btn-sm" onClick={downloadSelected}><Icon name="download" size={14} />Download ZIP</button>
+          </>}
+        </div>
+      </Toolbar>
+
+      <AsyncBoundary state={sets} empty={(s) => s.length === 0} emptyLabel="No posters yet. Go to the Sheet tab and Generate a concept row.">
+        {(allSets) => {
+          const filtered = allSets.filter((s) => {
+            const c = campaignFromSet(s);
+            return !q || c.headline.toLowerCase().includes(q.toLowerCase()) || s.id.toLowerCase().includes(q.toLowerCase());
+          });
+          if (!filtered.length) return <Empty label="No sets match these filters." />;
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
+              {filtered.map((s) => {
+                const c = campaignFromSet(s);
+                const setAllSelected = s.posters.length > 0 && s.posters.every((p) => sel[p.id]);
+                return (
+                  <div key={s.id} className="card" style={{ padding: 16 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 14, flexWrap: 'wrap' }}>
+                      <button onClick={() => { const next = { ...sel }; s.posters.forEach((p) => (next[p.id] = !setAllSelected)); setSel(next); }} title="Select all in set"
+                        style={{ width: 20, height: 20, borderRadius: 6, border: `1.5px solid ${setAllSelected ? 'var(--brand)' : 'var(--line-2)'}`, background: setAllSelected ? 'var(--brand)' : 'transparent', display: 'grid', placeItems: 'center', flex: 'none' }}>
+                        {setAllSelected && <Icon name="check" size={12} style={{ color: '#fff' }} sw={2.8} />}
+                      </button>
+                      <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16 }}>{c.headline.replace('\n', ' ')}</span>
+                      <StatusPill status={s.status} />
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--ink-3)' }}>{s.posters.length} formats · {s.frequency}</span>
+                      <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+                        {s.status !== 'sent' && s.posters[0] && <button className="btn btn-ghost btn-sm" onClick={async () => { await Api.sendNow(client.id, s.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={13} />Send now</button>}
+                        <a className="btn btn-primary btn-sm" href={setZipUrl(client.id, s.id)}><Icon name="download" size={14} />ZIP</a>
+                      </div>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
+                      {s.posters.map((p) => {
+                        const on = !!sel[p.id];
+                        return (
+                          <div key={p.id} className="poster-tile" style={{ position: 'relative' }}>
+                            <div style={{ position: 'relative', borderRadius: 11, overflow: 'hidden', border: `1.5px solid ${on ? 'var(--brand)' : 'var(--line)'}`, background: 'var(--paper-2)' }}>
+                              <PosterImg poster={p} />
+                              <button onClick={() => toggle(p.id)} style={{ position: 'absolute', top: 7, left: 7, width: 20, height: 20, borderRadius: 6, border: `1.5px solid ${on ? 'var(--brand)' : 'rgba(255,255,255,.8)'}`, background: on ? 'var(--brand)' : 'rgba(0,0,0,.25)', display: 'grid', placeItems: 'center', backdropFilter: 'blur(3px)' }}>
+                                {on && <Icon name="check" size={12} style={{ color: '#fff' }} sw={2.8} />}
+                              </button>
+                              {p.format?.slug === 'whatsapp-status' && <span className="pill" style={{ position: 'absolute', top: 7, right: 7, background: 'var(--ok)', color: '#fff', fontSize: 9.5, height: 18 }}>WA</span>}
+                              <div className="tile-actions" style={{ position: 'absolute', inset: 0, top: 'auto', display: 'flex', gap: 6, padding: 8, background: 'linear-gradient(transparent, rgba(0,0,0,.55))', opacity: 0, transition: 'opacity .15s' }}>
+                                <a className="btn btn-sm" href={posterDownloadUrl(client.id, p.id)} style={{ background: '#fff', color: '#1a151e', flex: 1, height: 30 }}><Icon name="download" size={13} />PNG</a>
+                                {p.driveViewUrl && <a className="btn btn-sm" href={p.driveViewUrl} target="_blank" rel="noreferrer" style={{ background: 'rgba(255,255,255,.9)', color: '#1a151e', height: 30 }} title="Open in Drive"><Icon name="drive" size={13} /></a>}
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginTop: 7 }}>
+                              <span style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>{p.format?.name ?? p.formatId}</span>
+                              <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--ink-3)' }}>{p.width}×{p.height}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        }}
+      </AsyncBoundary>
+    </Page>
+  );
+}

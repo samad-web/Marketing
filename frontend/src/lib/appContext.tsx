@@ -1,0 +1,99 @@
+import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { Api, getToken, setToken, type AuthUser, type ClientDTO } from './api';
+
+interface Toast { id: number; msg: string; }
+
+interface AppState {
+  ready: boolean;
+  user: AuthUser | null;
+  login: (token: string, user: AuthUser) => void;
+  logout: () => void;
+
+  clients: ClientDTO[];
+  client: ClientDTO | null;
+  setClient: (c: ClientDTO) => void;
+  refetchClients: () => Promise<void>;
+
+  theme: 'light' | 'dark';
+  setTheme: (t: 'light' | 'dark') => void;
+  toast: (msg: string) => void;
+  toasts: Toast[];
+}
+
+const Ctx = createContext<AppState | null>(null);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [clients, setClients] = useState<ClientDTO[]>([]);
+  const [client, setClient] = useState<ClientDTO | null>(null);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('ps_theme') as 'light' | 'dark') || 'light');
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  useEffect(() => {
+    const root = document.getElementById('root');
+    if (root) root.dataset.theme = theme;
+    localStorage.setItem('ps_theme', theme);
+  }, [theme]);
+
+  const loadClients = useCallback(async () => {
+    const list = await Api.clients();
+    setClients(list);
+    setClient((cur) => {
+      const saved = localStorage.getItem('ps_client');
+      return list.find((c) => c.id === (cur?.id ?? saved)) ?? list[0] ?? null;
+    });
+  }, []);
+
+  // restore session on boot
+  useEffect(() => {
+    (async () => {
+      if (!getToken()) { setReady(true); return; }
+      try {
+        const me = await Api.me();
+        setUser(me);
+        await loadClients();
+      } catch {
+        setToken(null);
+      } finally {
+        setReady(true);
+      }
+    })();
+  }, [loadClients]);
+
+  const login = useCallback((token: string, u: AuthUser) => {
+    setToken(token);
+    setUser(u);
+    loadClients().catch(() => {});
+  }, [loadClients]);
+
+  const logout = useCallback(() => {
+    setToken(null);
+    setUser(null);
+    setClients([]);
+    setClient(null);
+  }, []);
+
+  const selectClient = useCallback((c: ClientDTO) => {
+    localStorage.setItem('ps_client', c.id);
+    setClient(c);
+  }, []);
+
+  const toast = useCallback((msg: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((s) => [...s, { id, msg }]);
+    setTimeout(() => setToasts((s) => s.filter((x) => x.id !== id)), 3800);
+  }, []);
+
+  return (
+    <Ctx.Provider value={{ ready, user, login, logout, clients, client, setClient: selectClient, refetchClients: loadClients, theme, setTheme, toast, toasts }}>
+      {children}
+    </Ctx.Provider>
+  );
+}
+
+export function useApp(): AppState {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error('useApp must be used within AppProvider');
+  return ctx;
+}

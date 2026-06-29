@@ -1,0 +1,95 @@
+{
+  "info": {
+    "name": "Poster Scheduler API",
+    "description": "Multi-tenant adaptive poster generator, scheduler and WhatsApp dispatcher.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api" },
+    { "key": "token", "value": "" },
+    { "key": "clientId", "value": "" },
+    { "key": "templateId", "value": "" },
+    { "key": "posterId", "value": "" },
+    { "key": "setId", "value": "" }
+  ],
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"admin@studio.co\",\n  \"password\": \"change-me\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "exec": ["const j = pm.response.json();", "if (j.token) pm.collectionVariables.set('token', j.token);"] } }]
+        },
+        { "name": "Me", "request": { "method": "GET", "url": "{{baseUrl}}/auth/me" } }
+      ]
+    },
+    {
+      "name": "Clients",
+      "item": [
+        { "name": "List clients", "request": { "method": "GET", "url": "{{baseUrl}}/clients" } },
+        { "name": "Create client", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/clients", "body": { "mode": "raw", "raw": "{\n  \"name\": \"Acme Co\",\n  \"slug\": \"acme\",\n  \"timezone\": \"Asia/Kolkata\"\n}" } } },
+        { "name": "Overview", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/overview" } },
+        { "name": "Sync sheet", "request": { "method": "POST", "url": "{{baseUrl}}/clients/{{clientId}}/sync" } },
+        { "name": "Test sheet", "request": { "method": "POST", "url": "{{baseUrl}}/clients/{{clientId}}/test-sheet" } },
+        { "name": "Test Drive", "request": { "method": "POST", "url": "{{baseUrl}}/clients/{{clientId}}/test-drive" } },
+        { "name": "Test Evolution", "request": { "method": "POST", "url": "{{baseUrl}}/clients/{{clientId}}/test-evolution" } },
+        { "name": "OAuth start", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/oauth/google/start" } }
+      ]
+    },
+    {
+      "name": "Generate",
+      "item": [
+        { "name": "Generate", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/clients/{{clientId}}/generate", "body": { "mode": "raw", "raw": "{\n  \"templateId\": \"{{templateId}}\",\n  \"formatIds\": [],\n  \"frequency\": \"once\"\n}" } } },
+        { "name": "Preview", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/clients/{{clientId}}/generate/preview", "body": { "mode": "raw", "raw": "{\n  \"templateId\": \"{{templateId}}\",\n  \"formatIds\": []\n}" } } },
+        { "name": "Progress (SSE)", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/generate/progress" } }
+      ]
+    },
+    {
+      "name": "Posters",
+      "item": [
+        { "name": "List sets", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/posters?status=all" } },
+        { "name": "Download poster", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/posters/{{posterId}}/download" } },
+        { "name": "Send poster now", "request": { "method": "POST", "url": "{{baseUrl}}/clients/{{clientId}}/posters/{{posterId}}/send-now" } },
+        { "name": "Download set ZIP", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/poster-sets/{{setId}}/download" } },
+        { "name": "Bulk download", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/clients/{{clientId}}/posters/bulk-download", "body": { "mode": "raw", "raw": "{\n  \"setIds\": [\"{{setId}}\"]\n}" } } }
+      ]
+    },
+    {
+      "name": "Recipients",
+      "item": [
+        { "name": "List", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/recipients" } },
+        { "name": "Create", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/clients/{{clientId}}/recipients", "body": { "mode": "raw", "raw": "{\n  \"name\": \"Aarav Sharma\",\n  \"phone\": \"+91 90000 00000\",\n  \"groupTag\": \"VIP\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Templates",
+      "item": [
+        { "name": "List", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/templates" } }
+      ]
+    },
+    {
+      "name": "Schedule & Logs",
+      "item": [
+        { "name": "Get schedule", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/schedule" } },
+        { "name": "Update schedule", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/clients/{{clientId}}/schedule", "body": { "mode": "raw", "raw": "{\n  \"waFormatId\": \"\"\n}" } } },
+        { "name": "Logs", "request": { "method": "GET", "url": "{{baseUrl}}/clients/{{clientId}}/logs?status=all&page=1" } }
+      ]
+    },
+    {
+      "name": "Admin & System",
+      "item": [
+        { "name": "Social formats", "request": { "method": "GET", "url": "{{baseUrl}}/social-formats" } },
+        { "name": "Users", "request": { "method": "GET", "url": "{{baseUrl}}/users" } },
+        { "name": "Health", "request": { "method": "GET", "url": "{{baseUrl}}/health" } },
+        { "name": "Stats", "request": { "method": "GET", "url": "{{baseUrl}}/stats" } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:api.anthropic.com)",
+      "Read(//c/Users/mas20/.claude/projects/c--Users-mas20-Desktop-work-Marketing/a7533542-a869-451a-a6d3-a96c6fa1b399/tool-results/**)",
+      "Bash(tar -xzf webfetch-1780310002178-fwp21u.bin -C extracted)",
+      "Bash(nslookup aws-0-ap-northeast-1.pooler.supabase.com)",
+      "Bash(nslookup db.ragfbrdwedjtyxmejjnh.supabase.co)"
+    ]
+  }
+}
