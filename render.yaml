@@ -1,0 +1,105 @@
+# Render Blueprint — Poster Scheduler backend (API + BullMQ workers + cron)
+# Deploy: Render Dashboard → New → Blueprint → pick this repo.
+# Secrets marked `sync: false` must be filled in the Render dashboard after the
+# first sync (they are intentionally not committed).
+services:
+  # ---- Backend web service (also runs workers + cron in-process) ----
+  - type: web
+    name: poster-backend
+    runtime: node
+    plan: starter            # Free spins down on idle; Starter keeps it warm.
+    region: singapore        # closest to the Tokyo Supabase / India users
+    branch: main
+    healthCheckPath: /api/health
+    # Build from the repo root so npm workspaces (@poster/shared) resolve.
+    buildCommand: npm ci && npm run build -w shared && npm run db:generate -w backend && npm run build -w backend
+    # Apply DB migrations before the new version goes live (uses DIRECT_URL).
+    preDeployCommand: npm run db:deploy -w backend
+    startCommand: npm run start -w backend
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "20"
+      # Render injects PORT automatically; the app reads process.env.PORT.
+
+      # Redis from the Key Value instance below (workers + cron need it).
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: poster-redis
+          property: connectionString
+
+      # Public URL of THIS backend (set after the service URL is known, or use
+      # the custom domain e.g. https://api.evokz.in).
+      - key: BASE_URL
+        sync: false
+      # Browser origin(s) of the frontend allowed to call the API (comma-sep),
+      # e.g. https://app.evokz.in,https://poster.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+
+      # --- Database (Supabase) ---
+      - key: DATABASE_URL          # pooled (PgBouncer, :6543, ?pgbouncer=true)
+        sync: false
+      - key: DIRECT_URL            # direct (:5432) — used by prisma migrate
+        sync: false
+
+      # --- Secrets (prod refuses to boot on the dev defaults) ---
+      - key: JWT_SECRET
+        sync: false
+      - key: ENCRYPTION_KEY        # 64 hex chars
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: WEBHOOK_SECRET        # landing-page webhook bearer token
+        sync: false
+
+      # --- Google (Drive + Sheets). Upload the JSON as a Secret File and point
+      #     this path at it, e.g. /etc/secrets/service-account.json ---
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON_PATH
+        value: /etc/secrets/service-account.json
+      - key: DRIVE_ROOT_FOLDER_ID
+        sync: false
+      - key: GOOGLE_SHEET_ID
+        sync: false
+      - key: GOOGLE_SHEET_RANGE
+        value: A1:Z1000
+
+      # --- Evolution (WhatsApp) ---
+      - key: EVOLUTION_API_URL
+        sync: false
+      - key: EVOLUTION_API_KEY
+        sync: false
+      - key: EVOLUTION_INSTANCE_NAME
+        sync: false
+
+      # --- OpenAI (AI Studio) ---
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_IMAGE_MODEL
+        value: gpt-image-1
+      - key: OPENAI_IMAGE_QUALITY
+        value: medium
+
+      - key: TIMEZONE_DEFAULT
+        value: Asia/Kolkata
+      # Store generated poster PNGs on the persistent disk (see `disk:` below).
+      - key: CACHE_DIR
+        value: /data/cache
+    # Persist the poster cache across deploys (optional — omit to use ephemeral
+    # disk; posters simply regenerate).
+    disk:
+      name: poster-cache
+      mountPath: /data
+      sizeGB: 1
+
+  # ---- Redis (BullMQ queues + cron locks) ----
+  - type: keyvalue
+    name: poster-redis
+    plan: starter
+    region: singapore
+    ipAllowList: []          # only reachable from Render's private network
