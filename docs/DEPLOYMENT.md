@@ -29,7 +29,7 @@ The Blueprint already sets the commands:
 
 ```bash
 # Build
-npm ci && npm run build -w shared && npm run db:generate -w backend && npm run build -w backend
+npm ci --include=dev && npm run build -w shared && npm run db:generate -w backend && npm run build -w backend
 # Pre-deploy (DB migrations)
 npm run db:deploy -w backend
 # Start

@@ -12,7 +12,9 @@ services:
     branch: main
     healthCheckPath: /api/health
     # Build from the repo root so npm workspaces (@poster/shared) resolve.
-    buildCommand: npm ci && npm run build -w shared && npm run db:generate -w backend && npm run build -w backend
+    # NODE_ENV=production makes npm omit devDependencies; --include=dev keeps the
+    # TypeScript/Prisma build toolchain available during the build step.
+    buildCommand: npm ci --include=dev && npm run build -w shared && npm run db:generate -w backend && npm run build -w backend
     # Apply DB migrations before the new version goes live (uses DIRECT_URL).
     preDeployCommand: npm run db:deploy -w backend
     startCommand: npm run start -w backend
