@@ -45,13 +45,19 @@ export default function TemplatesView() {
   const { client, toast } = useApp();
   const templates = useAsync(() => Api.templates(client!.id), [client?.id], { key: `templates:${client?.id}` });
   const [editing, setEditing] = useState<TemplateDTO | null>(null);
+  const [creating, setCreating] = useState(false);
 
   if (!client) return <Empty label="Create a client to get started." />;
+  if (creating) return <CreateTemplateModal clientId={client.id} onBack={() => { setCreating(false); templates.refetch(); }} toast={toast} />;
   if (editing) return <TemplateEditor clientId={client.id} template={editing} onBack={() => { setEditing(null); templates.refetch(); }} toast={toast} />;
 
   return (
     <Page>
-      <PageHead title="Templates" sub="Percentage-based layouts that redraw across every format" />
+      <PageHead
+        title="Templates"
+        sub="Percentage-based layouts that redraw across every format"
+        actions={<button className="btn btn-primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />Create Template</button>}
+      />
       <AsyncBoundary state={templates} empty={(t) => t.length === 0} emptyLabel="No templates yet for this client.">
         {(list) => (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 'var(--gap)' }}>
@@ -73,6 +79,192 @@ export default function TemplatesView() {
         )}
       </AsyncBoundary>
     </Page>
+  );
+}
+
+function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; onBack: () => void; toast: (m: string) => void }) {
+  const [name, setName] = useState('');
+  const [ratioIdx, setRatioIdx] = useState(0);
+  const [formats, setFormats] = useState(['instagram', 'linkedin']);
+  const [loading, setLoading] = useState(false);
+
+  const f = RATIOS[ratioIdx];
+
+  const handleCreate = async () => {
+    if (!name.trim()) {
+      toast('Template name is required');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const defaultLayers: TemplateLayer[] = [
+        { type: 'image', xPct: 0, yPct: 0, wPct: 100, hPct: 70, anchor: 'top-left', color: '#ffffff', source: 'background' },
+        { type: 'text', xPct: 5, yPct: 72, wPct: 90, hPct: 15, anchor: 'top-left', font: 'Bricolage Grotesque', size: 36, color: '#ffffff', source: 'headline' },
+        { type: 'text', xPct: 5, yPct: 88, wPct: 90, hPct: 10, anchor: 'top-left', font: 'Hanken Grotesk', size: 16, color: '#ffffff', source: 'description' },
+      ];
+
+      const response = await Api.createTemplate(clientId, {
+        name,
+        layersJson: defaultLayers,
+        defaultFormats: formats,
+        safeZoneJson: { top: 0.07, left: 0.07, right: 0.07, bottom: 0.07 },
+      });
+
+      toast('Template created successfully');
+      onBack();
+    } catch (err) {
+      toast('Failed to create template');
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const toggleFormat = (fmt: string) => {
+    setFormats((fmts) =>
+      fmts.includes(fmt) ? fmts.filter((f) => f !== fmt) : [...fmts, fmt]
+    );
+  };
+
+  return (
+    <div className="scroll-area" style={{ padding: 'var(--pad)' }}>
+      <div style={{ maxWidth: 600, margin: '0 auto' }}>
+        {/* Header */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 28 }}>
+          <button
+            className="icon-btn"
+            onClick={onBack}
+            style={{ border: '1px solid var(--line)' }}
+          >
+            <Icon name="chevron" size={16} style={{ transform: 'rotate(180deg)' }} />
+          </button>
+          <div>
+            <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 28, letterSpacing: '-.02em', margin: 0 }}>Create Template</h1>
+            <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: '4px 0 0 0' }}>Set up a new poster template</p>
+          </div>
+        </div>
+
+        {/* Form */}
+        <div className="card" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* Template Name */}
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14, color: 'var(--ink)' }}>Template Name</div>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g., Social Media Banner, Promotional Poster"
+              style={{
+                padding: '12px 14px',
+                borderRadius: 10,
+                border: '1px solid var(--line-2)',
+                background: 'var(--surface)',
+                color: 'var(--ink)',
+                fontSize: 14,
+                fontFamily: 'var(--font-ui)',
+                outline: 'none',
+              }}
+            />
+            <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>A descriptive name for this template design</div>
+          </label>
+
+          {/* Default Ratio */}
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14, color: 'var(--ink)' }}>Default Ratio</div>
+            <Segmented
+              value={String(ratioIdx)}
+              onChange={(v) => setRatioIdx(Number(v))}
+              options={RATIOS.map((r, i) => ({ value: String(i), label: r.label }))}
+            />
+            <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>Template will adapt to all formats, this is the default editing size ({f.w}×{f.h})</div>
+          </label>
+
+          {/* Format Support */}
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14, color: 'var(--ink)' }}>Default Formats</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
+              {[
+                { id: 'instagram', label: 'Instagram', emoji: '📸' },
+                { id: 'linkedin', label: 'LinkedIn', emoji: '💼' },
+                { id: 'facebook', label: 'Facebook', emoji: '👥' },
+                { id: 'twitter', label: 'Twitter', emoji: '𝕏' },
+              ].map((fmt) => (
+                <button
+                  key={fmt.id}
+                  onClick={() => toggleFormat(fmt.id)}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: `2px solid ${formats.includes(fmt.id) ? 'var(--brand)' : 'var(--line)'}`,
+                    background: formats.includes(fmt.id)
+                      ? 'color-mix(in oklab, var(--brand) 10%, var(--surface))'
+                      : 'var(--surface)',
+                    color: formats.includes(fmt.id) ? 'var(--brand-ink)' : 'var(--ink-2)',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    fontFamily: 'var(--font-display)',
+                    transition: 'all 0.2s',
+                  }}
+                >
+                  <span style={{ marginRight: 6 }}>{fmt.emoji}</span>
+                  {fmt.label}
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>Select which formats this template will be generated in</div>
+          </label>
+
+          {/* Preview */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14, color: 'var(--ink)' }}>Preview</div>
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '20px', background: 'var(--paper-2)', borderRadius: 10 }}>
+              <div
+                style={{
+                  width: Math.min(200, f.w / 4),
+                  height: Math.min(200, f.h / 4),
+                  borderRadius: 6,
+                  overflow: 'hidden',
+                  background: '#1a151e',
+                  display: 'grid',
+                  placeItems: 'center',
+                  fontSize: 12,
+                  color: 'var(--ink-3)',
+                  border: '1px solid var(--line)',
+                }}
+              >
+                <div style={{ textAlign: 'center' }}>
+                  <div style={{ fontSize: 11, color: 'var(--ink-3)', marginBottom: 4 }}>{f.w}×{f.h}</div>
+                  <div style={{ fontSize: 10, color: 'var(--ink-4)' }}>Template preview</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div style={{ display: 'flex', gap: 10, paddingTop: 12, justifyContent: 'flex-end' }}>
+            <button
+              className="btn btn-ghost"
+              onClick={onBack}
+              disabled={loading}
+              style={{ flex: 1, maxWidth: 150 }}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={handleCreate}
+              disabled={loading || !name.trim()}
+              style={{ flex: 1, maxWidth: 150 }}
+            >
+              <Icon name={loading ? 'loader' : 'plus'} size={16} />
+              {loading ? 'Creating...' : 'Create Template'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -178,16 +178,35 @@ export async function listUsers(_req: Request, res: Response) {
 /* ---------- health + stats ---------- */
 export async function health(_req: Request, res: Response) {
   const checks: Record<string, string> = {};
+  let healthy = true;
+
   try {
     await prisma.$queryRaw`SELECT 1`;
     checks.db = 'up';
-  } catch {
+  } catch (err) {
     checks.db = 'down';
+    healthy = false;
+    checks.db_error = err instanceof Error ? err.message : String(err);
   }
+
   // ping() buffers forever if Redis is down (maxRetriesPerRequest: null), so the
   // catch would never fire — race it against a timeout that reports 'down'.
-  checks.redis = await withTimeout(connection.ping().then(() => 'up'), 2000, 'down');
-  res.json({ status: 'ok', checks });
+  checks.redis = await withTimeout(
+    connection.ping().then(() => 'up'),
+    2000,
+    'down'
+  );
+  if (checks.redis === 'down') {
+    healthy = false;
+  }
+
+  // Return 503 if critical services are down
+  const statusCode = healthy ? 200 : 503;
+  res.status(statusCode).json({
+    status: healthy ? 'ok' : 'degraded',
+    timestamp: new Date().toISOString(),
+    checks,
+  });
 }
 
 export async function stats(_req: Request, res: Response) {

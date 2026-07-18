@@ -254,6 +254,8 @@ model PosterSet {
   frequency      Frequency  @default(once)
   recurrenceRule String?
   status         SetStatus  @default(pending)
+  // JSON array of {formatId, error} — tracks render failures per format
+  renderErrors   String?
   createdAt      DateTime   @default(now())
 
   posters        Poster[]
@@ -281,6 +283,10 @@ model Poster {
   width            Int
   height           Int
   fileSizeBytes    Int?
+
+  // Backup location tracking: 'drive' (on Drive), 'cache_only' (only in cache), 'failed' (not stored)
+  backupLocation   String       @default("cache_only")
+  backupReason     String?      // Reason if backup is not on Drive (error message)
 
   status           PosterStatus @default(pending)
   lastAttemptAt    DateTime?

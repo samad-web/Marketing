@@ -61,11 +61,24 @@ export const posterSetRepo = {
   },
   byRowHash: (clientId: string, sourceRowHash: string) =>
     prisma.posterSet.findUnique({ where: { clientId_sourceRowHash: { clientId, sourceRowHash } } }),
+  /** Atomic upsert by (clientId, sourceRowHash) — prevents race condition. */
+  upsertByRowHash: (
+    clientId: string,
+    sourceRowHash: string,
+    data: Prisma.PosterSetCreateInput,
+  ) =>
+    prisma.posterSet.upsert({
+      where: { clientId_sourceRowHash: { clientId, sourceRowHash } },
+      create: { ...data, clientId, sourceRowHash },
+      update: { ...data },
+    }),
   create: (data: Prisma.PosterSetCreateInput) => prisma.posterSet.create({ data }),
   update: (id: string, data: Prisma.PosterSetUpdateInput) =>
     prisma.posterSet.update({ where: { id }, data }),
   updateStatus: (id: string, status: Prisma.PosterSetUpdateInput['status']) =>
     prisma.posterSet.update({ where: { id }, data: { status } }),
+  resetStatus: (id: string) =>
+    prisma.posterSet.update({ where: { id }, data: { status: 'pending' as const } }),
   setNextFire: (id: string, nextFireAt: Date | null) =>
     prisma.posterSet.update({ where: { id }, data: { nextFireAt } }),
   upcoming: (clientId: string, take = 20) =>
@@ -96,7 +109,17 @@ export const posterRepo = {
     setId: string,
     clientId: string,
     formatId: string,
-    data: { fileName: string; width: number; height: number; fileSizeBytes: number; driveFileId?: string | null; driveViewUrl?: string | null; driveDownloadUrl?: string | null },
+    data: {
+      fileName: string;
+      width: number;
+      height: number;
+      fileSizeBytes: number;
+      driveFileId?: string | null;
+      driveViewUrl?: string | null;
+      driveDownloadUrl?: string | null;
+      backupLocation?: string;
+      backupReason?: string | null;
+    },
   ) =>
     prisma.poster.upsert({
       where: { setId_formatId: { setId, formatId } },

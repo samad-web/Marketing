@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { api } from './routes/index.js';
 import { errorHandler } from './middleware/index.js';
+import { requestLogger } from './middleware/request-logger.js';
 import { serveCache } from './controllers/posters.controller.js';
 import { serveImage as serveInspiration } from './controllers/inspiration.controller.js';
 import { wrap } from './middleware/index.js';
@@ -13,20 +14,33 @@ export function createApp() {
   const app = express();
 
   const allowed = env.corsOrigins;
-  if (env.nodeEnv === 'production' && allowed.length === 0) {
-    logger.warn('CORS_ORIGINS is empty in production — the API reflects any origin. Set CORS_ORIGINS to lock this down.');
-  }
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+
+  // Request logging (before CORS to catch all requests)
+  if (env.nodeEnv === 'development') {
+    app.use(requestLogger);
+  }
+
   app.use(
     cors({
-      // No allowlist configured → reflect any origin (dev). Otherwise restrict
-      // to the configured origins. Requests without an Origin header (curl,
-      // server-to-server, same-origin) are always allowed.
       origin(origin, cb) {
-        if (!origin || allowed.length === 0 || allowed.includes(origin)) return cb(null, true);
+        // Requests without Origin header (curl, server-to-server, same-origin) always allowed
+        if (!origin) return cb(null, true);
+
+        // Production: only allow explicitly configured origins
+        if (env.nodeEnv === 'production') {
+          if (allowed.includes(origin)) return cb(null, true);
+          return cb(new Error('Not allowed by CORS'));
+        }
+
+        // Development: allow configured origins, or any if empty (convenience)
+        if (allowed.length === 0 || allowed.includes(origin)) return cb(null, true);
         cb(new Error('Not allowed by CORS'));
       },
       credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
+      maxAge: 86400,
     }),
   );
   app.use(express.json({ limit: '2mb' }));

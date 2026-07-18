@@ -55,10 +55,15 @@ export function startCron() {
     }
   });
 
-  // cache prune — hourly
-  cron.schedule('0 * * * *', async () => {
-    const removed = await cache.prune();
-    if (removed) logger.info('cache pruned', { removed });
+  // cache prune — hourly (fire-and-forget to avoid blocking)
+  cron.schedule('0 * * * *', () => {
+    cache.prune()
+      .then((removed) => {
+        if (removed) logger.info('cache pruned', { removed });
+      })
+      .catch((err) => {
+        logger.error('cache prune failed', { err: String(err) });
+      });
   });
 
   logger.info('Cron scheduler started');

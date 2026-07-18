@@ -1,5 +1,10 @@
 import 'dotenv/config';
 
+function parseCorsOrigins(value: string | undefined): string[] {
+  if (!value) return [];
+  return value.split(',').map((origin) => origin.trim()).filter(Boolean);
+}
+
 function required(name: string, fallback?: string): string {
   const v = process.env[name] ?? fallback;
   if (v === undefined) throw new Error(`Missing required env var: ${name}`);
@@ -11,11 +16,7 @@ export const env = {
   port: Number(process.env.PORT ?? 3000),
   baseUrl: process.env.BASE_URL ?? 'http://localhost:3000',
   // Comma-separated browser origins allowed to call the API with credentials.
-  // Empty = reflect any origin (dev convenience only; warned against in prod).
-  corsOrigins: (process.env.CORS_ORIGINS ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean),
+  corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
   databaseUrl: required('DATABASE_URL', 'postgresql://poster:poster@localhost:5432/poster'),
   redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
   timezoneDefault: process.env.TIMEZONE_DEFAULT ?? 'Asia/Kolkata',
@@ -70,12 +71,14 @@ function assertProductionSecrets(): void {
   if (env.nodeEnv !== 'production') return;
   const insecure: string[] = [];
   if (env.jwtSecret === 'dev-secret-change-me') insecure.push('JWT_SECRET');
-  if (env.encryptionKey === '0'.repeat(64)) insecure.push('ENCRYPTION_KEY');
+  if (env.encryptionKey === '0'.repeat(64)) insecure.push('ENCRYPTION_KEY (weak default detected)');
   if (env.admin.password === 'change-me') insecure.push('ADMIN_PASSWORD');
+  if (env.corsOrigins.length === 0) insecure.push('CORS_ORIGINS');
+  if (!env.webhookSecret || env.webhookSecret === '') insecure.push('WEBHOOK_SECRET (cannot be empty)');
   if (insecure.length) {
     throw new Error(
       `Refusing to start in production with insecure default(s): ${insecure.join(', ')}. ` +
-        'Set each to a strong, unique value.',
+        'Set each to a strong, unique value. For ENCRYPTION_KEY, generate a random 64-char hex string.',
     );
   }
 }

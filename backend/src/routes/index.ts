@@ -4,6 +4,7 @@ import {
   requireAuth, requireRole, requireClientAccess, requireWebhookSecret, wrap,
   authLimiter, generateLimiter, syncLimiter, webhookLimiter,
 } from '../middleware/index.js';
+import { createRateLimitMiddleware } from '../middleware/rate-limit.js';
 import * as auth from '../controllers/auth.controller.js';
 import * as clients from '../controllers/clients.controller.js';
 import * as gen from '../controllers/generate.controller.js';
@@ -15,6 +16,13 @@ import * as inspirations from '../controllers/inspiration.controller.js';
 
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 }, storage: multer.memoryStorage() });
 export const api = Router();
+
+// Rate limiters
+const oauthRateLimiter = createRateLimitMiddleware({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyPrefix: 'rl:oauth',
+});
 
 /* ---- auth ---- */
 api.post('/auth/login', authLimiter, wrap(auth.login));
@@ -47,7 +55,7 @@ api.get('/clients', requireAuth, wrap(clients.list));
 api.post('/clients', requireAuth, requireRole('Admin'), wrap(clients.create));
 
 // OAuth callback is hit by Google (no bearer); validated via state param.
-api.get('/clients/oauth/google/callback', wrap(clients.oauthCallback));
+api.get('/clients/oauth/google/callback', oauthRateLimiter, wrap(clients.oauthCallback));
 
 // everything below scoped to a client the user can access
 const c = Router({ mergeParams: true });

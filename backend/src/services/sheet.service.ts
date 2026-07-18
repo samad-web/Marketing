@@ -92,24 +92,40 @@ export interface SheetEntry { hash: string; cells: Record<string, string>; }
 export interface RawSheet { header: string[]; rows: SheetEntry[]; }
 export async function fetchRawRows(client: Client): Promise<RawSheet> {
   const { sheetId, range } = effectiveSheet(client);
-  if (!sheetId) return { header: [], rows: [] };
+  if (!sheetId) {
+    throw new Error('Client has no sheet configured. Set sheetId first.');
+  }
+
   const auth = authForClient(client);
   const sheets = google.sheets({ version: 'v4', auth: auth as never });
-  const res = await sheets.spreadsheets.values.get({
-    spreadsheetId: sheetId,
-    range,
-  });
-  const values = res.data.values ?? [];
-  if (!values.length) return { header: [], rows: [] };
-  const header = values[0].map((h, i) => String(h ?? '').trim() || `Column ${i + 1}`);
-  const rows = values.slice(1)
-    .filter((r) => r.some((c) => String(c ?? '').trim()))
-    .map((raw) => {
-      const cells: Record<string, string> = {};
-      header.forEach((key, i) => { cells[key] = sanitizeCell(String(raw[i] ?? '')); });
-      return { hash: rowHash(cells), cells };
+
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId,
+      range,
     });
-  return { header, rows };
+    const values = res.data.values ?? [];
+
+    if (!values || values.length === 0) {
+      throw new Error('Sheet is empty or no data found in range');
+    }
+
+    const header = values[0].map((h, i) => String(h ?? '').trim() || `Column ${i + 1}`);
+    const rows = values.slice(1)
+      .filter((r) => r.some((c) => String(c ?? '').trim()))
+      .map((raw) => {
+        const cells: Record<string, string> = {};
+        header.forEach((key, i) => { cells[key] = sanitizeCell(String(raw[i] ?? '')); });
+        return { hash: rowHash(cells), cells };
+      });
+    return { header, rows };
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Could not fetch sheet "${sheetId}": ${errorMessage}. ` +
+      'Check that sheet ID is correct and you have access to it.'
+    );
+  }
 }
 
 /** Overwrite the sheet with a new grid (header + rows). Handles add/edit/delete:

@@ -10,6 +10,7 @@ import * as cache from './cache.service.js';
 import { posterFileName } from './layout.service.js';
 import { env } from '../config/env.js';
 import { rowHash } from '../lib/crypto.js';
+import { validateSheetStructure } from '../lib/sheet-validator.js';
 import { clientRepo, posterSetRepo, posterRepo, templateRepo, formatRepo, inspirationCategoryRepo } from '../repositories/index.js';
 import { loadRefImages } from './inspiration.service.js';
 import type { SafeZone, Frequency } from '@poster/shared';
@@ -61,20 +62,50 @@ export function styleForTemplate(name: string): TemplateStyle {
   return 'banner';
 }
 
+/** Sanitize text input: truncate, escape HTML entities. */
+function sanitizeText(input: string, maxLength: number = 500): string {
+  if (!input) return '';
+  let value = input.slice(0, maxLength).trim();
+  // Escape HTML special characters
+  value = value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+  return value;
+}
+
+/** Validate and sanitize hex color format. */
+function sanitizeColor(input: string | undefined): string {
+  if (!input) return '#000000';
+  const trimmed = input.trim();
+  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) return trimmed;
+  logger.warn('Invalid color format, using fallback', { invalid: trimmed });
+  return '#000000';
+}
+
 /** Build the render input from a sheet row's columns — each column is a field. */
 function rowToPosterData(cells: Record<string, string>, fallbackSlug: string): PosterRowData {
   const get = (...names: string[]) => pickCell(cells, ...names);
-  const slugSrc = get('slug', 'template') || fallbackSlug;
+
+  // Slug: alphanumeric + hyphens only, max 50 chars
+  const slugSrc = (get('slug', 'template') || fallbackSlug).toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+
   return {
-    slug: slugSrc.toLowerCase().replace(/\s+/g, '-'),
-    kicker: get('kicker', 'tag', 'label', 'eyebrow') || '',
-    headline: get('headline', 'title', 'concept', 'idea') || get('caption') || 'Untitled',
-    sub: get('sub', 'subtitle', 'description', 'details', 'body') || '',
-    cta: get('cta', 'call to action', 'button') || 'Learn more',
-    badge: get('badge', 'discount', 'offer'),
-    logo: get('logo', 'brand') || 'BRAND',
-    palette: [get('accent', 'color', 'primary') || '#E6197C', get('accent_light', 'accentlight') || '#FF7AB6', get('bg', 'background') || '#2A0A1B'],
-    on: get('on', 'text_color', 'ink') || '#ffffff',
+    slug: slugSrc.slice(0, 50) || 'poster',
+    kicker: sanitizeText(get('kicker', 'tag', 'label', 'eyebrow') || '', 200),
+    headline: sanitizeText(get('headline', 'title', 'concept', 'idea') || get('caption') || 'Untitled', 300),
+    sub: sanitizeText(get('sub', 'subtitle', 'description', 'details', 'body') || '', 500),
+    cta: sanitizeText(get('cta', 'call to action', 'button') || 'Learn more', 100),
+    badge: sanitizeText(get('badge', 'discount', 'offer') || '', 100),
+    logo: sanitizeText(get('logo', 'brand') || 'BRAND', 50),
+    palette: [
+      sanitizeColor(get('accent', 'color', 'primary') || '#E6197C'),
+      sanitizeColor(get('accent_light', 'accentlight') || '#FF7AB6'),
+      sanitizeColor(get('bg', 'background') || '#2A0A1B'),
+    ],
+    on: sanitizeColor(get('on', 'text_color', 'ink') || '#ffffff'),
   };
 }
 
@@ -88,7 +119,7 @@ function driveConfigured(client: Client): boolean {
  * poster is upserted by (setId, formatId), so a crash mid-run continues where
  * it stopped. Streams progress over the progress bus for the SSE endpoint.
  */
-export async function runGeneration(input: GenerateInput): Promise<{ posters: number; sets: number }> {
+export async function runGeneration(input: GenerateInput): Promise<{ posters: number; sets: number; failed?: number; failedFormats?: string[] }> {
   let client = await clientRepo.byId(input.clientId);
   if (!client) throw new Error(`Client ${input.clientId} not found`);
   const template = await templateRepo.byId(input.templateId);
@@ -104,19 +135,48 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
   // 1. pull rows from the sheet. If specific rows were requested (by hash or
   //    index) generate exactly those (explicit regeneration is allowed — the
   //    set is upserted by row hash). Otherwise generate only un-generated rows.
-  let entries = (await fetchRawRows(client).catch((err) => {
-    logger.warn('Sheet fetch failed, falling back to none', { err: String(err) });
-    return { header: [], rows: [] as SheetEntry[] };
-  })).rows;
+  const { header, rows: entries } = await fetchRawRows(client);
 
+  if (!header || header.length === 0) {
+    throw new Error('Sheet has no headers. Ensure first row contains column names.');
+  }
+
+  if (entries.length === 0) {
+    throw new Error('Sheet has no data rows. Add content starting from row 2.');
+  }
+
+  // Validate sheet structure
+  const validation = validateSheetStructure(header);
+  if (!validation.valid) {
+    const missing = validation.missingRequired.join(', ');
+    throw new Error(
+      `Sheet is missing required columns: ${missing}. ` +
+      `Required columns are: ${validation.missingRequired.join(', ')}`
+    );
+  }
+
+  if (validation.warnings.length > 0) {
+    logger.warn('Sheet structure warnings', {
+      clientId: client.id,
+      warnings: validation.warnings,
+    });
+  }
+
+  logger.info('Sheet fetched successfully', {
+    clientId: client.id,
+    headers: header.length,
+    rows: entries.length,
+  });
+
+  let filteredEntries = entries;
   const explicit = Boolean(input.rowHashes?.length || input.rows?.length);
-  if (input.rowHashes?.length) entries = entries.filter((e) => input.rowHashes!.includes(e.hash));
-  else if (input.rows?.length) entries = entries.filter((_, i) => input.rows!.includes(i));
+  if (input.rowHashes?.length) filteredEntries = filteredEntries.filter((e) => input.rowHashes!.includes(e.hash));
+  else if (input.rows?.length) filteredEntries = filteredEntries.filter((_, i) => input.rows!.includes(i));
   if (!explicit) {
     const existing = await posterSetRepo.existingHashes(client.id);
-    entries = entries.filter((e) => !existing.has(e.hash));
+    filteredEntries = filteredEntries.filter((e) => !existing.has(e.hash));
   }
-  const targetRows = entries;
+  const targetRows = filteredEntries;
 
   progressBus.publish(client.id, { type: 'queued', rows: targetRows.length });
 
@@ -135,6 +195,8 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
   const total = targetRows.length * formats.length;
   let done = 0;
   let setsDone = 0;
+  let totalFailed = 0;
+  const allFailedFormats: string[] = [];
 
   for (const row of targetRows) {
     const data = rowToPosterData(row.cells, `set-${row.hash.slice(0, 6)}`);
@@ -150,22 +212,26 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
       frequency: (input.frequency ?? sched.frequency) as never,
       status: 'pending' as const,
     };
-    // upsert by row hash so re-generating a row updates its set instead of
-    // violating the (clientId, sourceRowHash) unique constraint.
-    const prior = await posterSetRepo.byRowHash(client.id, row.hash);
-    const set = prior
-      ? await posterSetRepo.update(prior.id, { ...setData, template: { connect: { id: template.id } } })
-      : await posterSetRepo.create({
-          client: { connect: { id: client.id } },
-          template: { connect: { id: template.id } },
-          sourceRowHash: row.hash,
-          ...setData,
-        });
+    // Atomic upsert by (clientId, sourceRowHash) — prevents race condition on concurrent calls
+    // This operation is transactional at the DB level (Prisma upsert is atomic)
+    const set = await posterSetRepo.upsertByRowHash(client.id, row.hash, {
+      client: { connect: { id: client.id } },
+      template: { connect: { id: template.id } },
+      sourceRowHash: row.hash,
+      ...setData,
+    });
 
     progressBus.publish(client.id, { type: 'set-start', setSlug: data.slug, formats: formats.length });
 
     // AI mode: build the prompt once per row (same image scaled per format).
     const aiPrompt = input.mode === 'ai' ? (input.prompt?.trim() || ai.promptFromCells(row.cells)) : null;
+
+    interface RenderResult {
+      formatId: string;
+      success: boolean;
+      error?: string;
+    }
+    const renderResults: RenderResult[] = [];
 
     for (const fmt of formats) {
       const fileName = posterFileName(data.slug, dateStr ?? 'undated', fmt.slug);
@@ -174,19 +240,66 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
           ? await ai.generatePoster(aiPrompt, fmt.width, fmt.height)
           : await renderPoster(data, { width: fmt.width, height: fmt.height, style, safeZone: safe });
         await storeBuffer(client, fmt, set.id, fileName, buffer, data.slug);
+        renderResults.push({ formatId: fmt.id, success: true });
       } catch (err) {
-        logger.error('Render failed', { fileName, err: String(err) });
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        logger.warn('Format render failed', {
+          formatId: fmt.id,
+          fileName,
+          error: errorMessage,
+        });
+        renderResults.push({
+          formatId: fmt.id,
+          success: false,
+          error: errorMessage,
+        });
       }
       done += 1;
       progressBus.publish(client.id, { type: 'poster', fileName, setSlug: data.slug, formatSlug: fmt.slug });
       progressBus.publish(client.id, { type: 'progress', done, total, sets: targetRows.length, setsDone });
     }
-    await posterSetRepo.updateStatus(set.id, 'pending');
+
+    // Aggregate results and determine status
+    const successCount = renderResults.filter(r => r.success).length;
+    const failedResults = renderResults.filter(r => !r.success);
+
+    let newStatus: 'pending' | 'partial' | 'failed';
+    if (successCount === renderResults.length) {
+      newStatus = 'pending';
+    } else if (successCount > 0) {
+      newStatus = 'partial';
+    } else {
+      newStatus = 'failed';
+    }
+
+    // Store errors if any
+    if (failedResults.length > 0) {
+      const errors = failedResults.map(r => ({
+        formatId: r.formatId,
+        error: r.error || 'Unknown error',
+      }));
+      await posterSetRepo.update(set.id, {
+        renderErrors: JSON.stringify(errors),
+      });
+      totalFailed += failedResults.length;
+      failedResults.forEach(r => {
+        if (!allFailedFormats.includes(r.formatId)) {
+          allFailedFormats.push(r.formatId);
+        }
+      });
+    }
+
+    await posterSetRepo.updateStatus(set.id, newStatus);
     setsDone += 1;
   }
 
   progressBus.publish(client.id, { type: 'done', total: done, sets: targetRows.length });
-  return { posters: done, sets: targetRows.length };
+  return {
+    posters: done,
+    sets: targetRows.length,
+    failed: totalFailed,
+    failedFormats: allFailedFormats,
+  };
 }
 
 export interface AiGenerateInput {
@@ -246,8 +359,9 @@ export async function runAiGeneration(input: AiGenerateInput): Promise<{ setId: 
   }
 
   const slug = `ai-${slugFromPrompt(prompt)}`;
-  // unique per generation so each AI run is its own set (not an upsert)
-  const sourceRowHash = `ai:${rowHash({ prompt, ts: Date.now() })}`;
+  // Hash based on prompt only (deterministic) so same prompt reuses the set
+  // and retry doesn't create duplicates. UX: idempotent generation.
+  const sourceRowHash = `ai:${rowHash({ prompt })}`;
   const dateStr = input.scheduledFor ? input.scheduledFor.toISOString().slice(0, 10) : 'undated';
 
   const set = await posterSetRepo.create({
@@ -353,7 +467,8 @@ export async function runInspirationGeneration(
   }
 
   const slug = `insp-${category.slug}-${slugFromPrompt(userPrompt)}`;
-  const sourceRowHash = `insp:${rowHash({ categoryId: category.id, prompt: userPrompt, ts: Date.now() })}`;
+  // Deterministic hash based on category + prompt so same combination reuses the set
+  const sourceRowHash = `insp:${rowHash({ categoryId: category.id, prompt: userPrompt })}`;
   const dateStr = input.scheduledFor ? input.scheduledFor.toISOString().slice(0, 10) : 'undated';
 
   const set = await posterSetRepo.create({
@@ -412,8 +527,11 @@ async function storeBuffer(
   buffer: Buffer,
   slug: string,
 ) {
-  // upload to Drive (best-effort: cache always succeeds for in-app download)
   let driveResult: drive.DriveUploadResult | null = null;
+  let backupLocation = 'cache_only';
+  let backupReason: string | null = null;
+
+  // 1. Try Drive upload (with retries)
   if (client.driveFolderId) {
     try {
       const d = new Date();
@@ -424,11 +542,29 @@ async function storeBuffer(
         slug,
       );
       driveResult = await drive.uploadPng(client, folder, fileName, buffer);
+
+      if (driveResult) {
+        backupLocation = 'drive';
+        logger.info('Drive upload succeeded', { fileName, fileId: driveResult.fileId });
+      }
     } catch (err) {
-      logger.warn('Drive upload skipped/failed', { fileName, err: String(err) });
+      backupReason = `Drive upload failed: ${err instanceof Error ? err.message : String(err)}`;
+      logger.warn('Drive upload failed, using cache only', { fileName, error: backupReason });
     }
   }
 
+  // 2. Always keep local cache copy for fast serving + Evolution fetches
+  let cachePath: string | null = null;
+  try {
+    cachePath = await cache.put(client.id, setId, buffer);
+  } catch (err) {
+    backupLocation = 'failed';
+    backupReason = `Cache write failed: ${err instanceof Error ? err.message : String(err)}`;
+    logger.error('Could not store poster in cache', { fileName, error: backupReason });
+    throw new Error(`Could not store poster: ${backupReason}`);
+  }
+
+  // 3. Create poster record with explicit backup location
   const poster = await posterRepo.upsertRender(setId, client.id, fmt.id, {
     fileName,
     width: fmt.width,
@@ -437,9 +573,10 @@ async function storeBuffer(
     driveFileId: driveResult?.fileId,
     driveViewUrl: driveResult?.webViewLink,
     driveDownloadUrl: driveResult?.webContentLink,
+    backupLocation,
+    backupReason,
   });
 
-  // keep a local cache copy for fast serving + Evolution fetches
-  const cachePath = await cache.put(client.id, poster.id, buffer);
+  // 4. Store cache path
   await posterRepo.setCachePath(poster.id, cachePath);
 }
