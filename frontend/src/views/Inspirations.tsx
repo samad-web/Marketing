@@ -80,7 +80,7 @@ export default function InspirationsView() {
 function GenerateTab({ client, categories, formats, aiReady, model, toast, navigate }: {
   client: { id: string; inspirationCategories?: { id: string; name: string }[] };
   categories: InspirationCategoryDTO[]; formats: SocialFormatDTO[]; aiReady: boolean; model: string;
-  toast: (m: string) => void; navigate: (to: string) => void;
+  toast: (m: string, opts?: any) => void; navigate: (to: string) => void;
 }) {
   const fmtById = Object.fromEntries(formats.map((f) => [f.id, f]));
   const defaultSel = formats.filter((f) => f.isDefault).map((f) => f.id);
@@ -118,9 +118,11 @@ function GenerateTab({ client, categories, formats, aiReady, model, toast, navig
         caption: caption.trim() || undefined, scheduledFor, frequency: scheduleOn ? frequency : undefined,
       });
       setResult(await Api.getSet(client.id, setId));
-      toast(`Generated ${posters} poster${posters === 1 ? '' : 's'}`);
+      toast(`Generated ${posters} poster${posters === 1 ? '' : 's'}`, { type: 'success' });
     } catch (e) {
-      setErr(extractError(e));
+      const errMsg = extractError(e);
+      setErr(errMsg);
+      toast(errMsg, { type: 'error' });
     } finally {
       setBusy(false);
     }
@@ -221,7 +223,7 @@ function GenerateTab({ client, categories, formats, aiReady, model, toast, navig
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <button className="btn btn-ghost" onClick={() => { setResult(null); setPrompt(''); }}><Icon name="refresh" size={15} />New poster</button>
                 <button className="btn btn-ghost" onClick={() => navigate('/schedule')}><Icon name="calendar" size={15} />Schedule</button>
-                <button className="btn btn-primary" disabled={!result.posters[0]} onClick={async () => { await Api.sendNow(client.id, result.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={15} />Send now</button>
+                <button className="btn btn-primary" disabled={!result.posters[0]} onClick={async () => { await Api.sendNow(client.id, result.posters[0].id); toast('Poster queued for WhatsApp dispatch', { type: 'success' }); }}><Icon name="send" size={15} />Send now</button>
               </div>
             </div>
           ) : (
@@ -238,7 +240,7 @@ function GenerateTab({ client, categories, formats, aiReady, model, toast, navig
 
 /* ----------------------------- Library tab ----------------------------- */
 function LibraryTab({ categories, canEdit, toast, onChange }: {
-  categories: InspirationCategoryDTO[]; canEdit: boolean; toast: (m: string) => void; onChange: () => void;
+  categories: InspirationCategoryDTO[]; canEdit: boolean; toast: (m: string, opts?: any) => void; onChange: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(categories[0]?.id ?? null);
   const [creating, setCreating] = useState(false);
@@ -252,15 +254,15 @@ function LibraryTab({ categories, canEdit, toast, onChange }: {
     setBusy(true);
     try {
       const cat = await Api.createInspirationCategory({ name: newName.trim(), description: newDesc.trim() || undefined, stylePrompt: newStyle.trim() || undefined });
-      toast(`Created field “${cat.name}”`);
+      toast(`Created field “${cat.name}”`, { type: 'success' });
       setCreating(false); setNewName(''); setNewDesc(''); setNewStyle('');
       onChange(); setSelectedId(cat.id);
-    } catch (e) { toast(extractError(e)); } finally { setBusy(false); }
+    } catch (e) { toast(extractError(e), { type: 'error' }); } finally { setBusy(false); }
   };
   const deleteCat = async (id: string, name: string) => {
     if (!confirm(`Delete field “${name}” and all its reference images?`)) return;
-    try { await Api.deleteInspirationCategory(id); toast('Field deleted'); onChange(); setSelectedId(null); }
-    catch (e) { toast(extractError(e)); }
+    try { await Api.deleteInspirationCategory(id); toast('Field deleted', { type: 'success' }); onChange(); setSelectedId(null); }
+    catch (e) { toast(extractError(e), { type: 'error' }); }
   };
 
   return (
@@ -308,7 +310,7 @@ function LibraryTab({ categories, canEdit, toast, onChange }: {
 }
 
 function CategoryDetail({ categoryId, canEdit, toast, onDeleted, onImagesChanged }: {
-  categoryId: string; canEdit: boolean; toast: (m: string) => void;
+  categoryId: string; canEdit: boolean; toast: (m: string, opts?: any) => void;
   onDeleted: (id: string, name: string) => void; onImagesChanged: () => void;
 }) {
   const detail = useAsync<InspirationCategoryDetailDTO>(() => Api.inspirationCategory(categoryId), [categoryId], { key: `insp-cat:${categoryId}` });
@@ -324,16 +326,16 @@ function CategoryDetail({ categoryId, canEdit, toast, onDeleted, onImagesChanged
     setUploading(true);
     try {
       for (const f of Array.from(files)) await Api.uploadInspirationImage(categoryId, f);
-      toast(`Uploaded ${files.length} image${files.length === 1 ? '' : 's'}`);
+      toast(`Uploaded ${files.length} image${files.length === 1 ? '' : 's'}`, { type: 'success' });
       detail.refetch(); onImagesChanged();
-    } catch (e) { toast(extractError(e)); } finally {
+    } catch (e) { toast(extractError(e), { type: 'error' }); } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
     }
   };
   const delImage = async (id: string) => {
     try { await Api.deleteInspirationImage(id); detail.refetch(); onImagesChanged(); }
-    catch (e) { toast(extractError(e)); }
+    catch (e) { toast(extractError(e), { type: 'error' }); }
   };
 
   return (

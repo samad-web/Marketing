@@ -43,15 +43,83 @@ export function Empty({ label }: { label: string }) {
   );
 }
 
-export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+interface ErrorStateProps {
+  message: string;
+  onRetry?: () => void;
+  title?: string;
+  showDetails?: boolean;
+}
+
+export function ErrorState({ message, onRetry, title, showDetails }: ErrorStateProps) {
+  const friendlyTitle = title || 'Something went wrong';
+
+  const getHelpText = () => {
+    if (message.includes('401') || message.includes('Unauthorized')) return 'Your session may have expired. Please refresh the page.';
+    if (message.includes('403') || message.includes('Forbidden')) return 'You do not have permission to access this resource.';
+    if (message.includes('404') || message.includes('Not found')) return 'The resource could not be found.';
+    if (message.includes('500') || message.includes('Internal')) return 'A server error occurred. Please try again later.';
+    if (message.includes('Network') || message.includes('fetch')) return 'Check your internet connection and try again.';
+    if (message.includes('timeout')) return 'The request took too long. Please try again.';
+    return 'Please check your internet connection or try again later.';
+  };
+
   return (
-    <div style={{ display: 'grid', placeItems: 'center', padding: 48, textAlign: 'center' }}>
-      <div style={{ width: 48, height: 48, borderRadius: 13, background: 'color-mix(in oklab, var(--err) 14%, transparent)', color: 'var(--err)', display: 'grid', placeItems: 'center', marginBottom: 12 }}>
-        <Icon name="x" size={22} sw={2.4} />
+    <div style={{ display: 'grid', placeItems: 'center', padding: '60px 40px', textAlign: 'center' }}>
+      <div
+        style={{
+          width: 56,
+          height: 56,
+          borderRadius: 'var(--radius-md)',
+          background: 'color-mix(in oklab, var(--status-error) 12%, transparent)',
+          color: 'var(--status-error)',
+          display: 'grid',
+          placeItems: 'center',
+          marginBottom: 20,
+        }}
+      >
+        <Icon name="alert-circle" size={28} />
       </div>
-      <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Couldn’t load this</div>
-      <div style={{ fontSize: 13, color: 'var(--ink-3)', maxWidth: 420 }}>{message}</div>
-      {onRetry && <button className="btn btn-ghost btn-sm" style={{ marginTop: 14 }} onClick={onRetry}><Icon name="refresh" size={14} />Retry</button>}
+      <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 8px 0', fontFamily: 'var(--font-display)' }}>
+        {friendlyTitle}
+      </h2>
+      <p
+        style={{
+          fontSize: 14,
+          color: 'var(--text-secondary)',
+          maxWidth: 420,
+          lineHeight: 1.6,
+          margin: 0,
+        }}
+      >
+        {getHelpText()}
+      </p>
+      {showDetails && (
+        <div
+          style={{
+            fontSize: 12,
+            color: 'var(--text-tertiary)',
+            marginTop: 12,
+            padding: 12,
+            background: 'var(--background-secondary)',
+            borderRadius: 'var(--radius-sm)',
+            maxWidth: 380,
+            fontFamily: 'var(--font-mono)',
+            wordBreak: 'break-all',
+          }}
+        >
+          {message}
+        </div>
+      )}
+      {onRetry && (
+        <button
+          className="btn btn-primary"
+          style={{ marginTop: 20 }}
+          onClick={onRetry}
+        >
+          <Icon name="refresh" size={16} />
+          Try again
+        </button>
+      )}
     </div>
   );
 }

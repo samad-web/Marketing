@@ -65,7 +65,7 @@ export default function GenerateView() {
 }
 
 function GenerateInner({ clientId, templates, formats, toast, navigate }: {
-  clientId: string; templates: TemplateDTO[]; formats: SocialFormatDTO[]; toast: (m: string) => void; navigate: (to: string) => void;
+  clientId: string; templates: TemplateDTO[]; formats: SocialFormatDTO[]; toast: (m: string, opts?: any) => void; navigate: (to: string) => void;
 }) {
   const fmtById = Object.fromEntries(formats.map((f) => [f.id, f]));
   const firstTemplate = templates[0];
@@ -94,7 +94,7 @@ function GenerateInner({ clientId, templates, formats, toast, navigate }: {
     try {
       setPreviews(await Api.preview(clientId, { templateId, formatIds: selected }));
     } catch (e) {
-      toast(`Preview failed: ${extractError(e)}`);
+      toast(`Preview failed: ${extractError(e)}`, { type: 'error' });
     } finally {
       setPreviewBusy(false);
     }
@@ -123,7 +123,9 @@ function GenerateInner({ clientId, templates, formats, toast, navigate }: {
     try {
       await Api.generate(clientId, { templateId, formatIds: selected, caption, frequency, waFormatId: waFormat || undefined });
     } catch (e) {
-      setProgress((p) => ({ ...p, log: [...p.log, { kind: 'err', msg: extractError(e) }] }));
+      const errMsg = extractError(e);
+      setProgress((p) => ({ ...p, log: [...p.log, { kind: 'err', msg: errMsg }] }));
+      toast(`Generation error: ${errMsg}`, { type: 'error' });
     }
   };
 
