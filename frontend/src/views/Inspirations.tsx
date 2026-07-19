@@ -8,6 +8,7 @@ import { Page, PageHead, Card } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { Empty, Loading, ErrorState } from '../components/Async';
 import { EmptyState } from '../components/EmptyState';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
 import {
@@ -248,6 +249,8 @@ function LibraryTab({ categories, canEdit, toast, onChange }: {
   const [newDesc, setNewDesc] = useState('');
   const [newStyle, setNewStyle] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const createCat = async () => {
     if (!newName.trim()) return;
@@ -259,10 +262,20 @@ function LibraryTab({ categories, canEdit, toast, onChange }: {
       onChange(); setSelectedId(cat.id);
     } catch (e) { toast(extractError(e), { type: 'error' }); } finally { setBusy(false); }
   };
-  const deleteCat = async (id: string, name: string) => {
-    if (!confirm(`Delete field “${name}” and all its reference images?`)) return;
-    try { await Api.deleteInspirationCategory(id); toast('Field deleted', { type: 'success' }); onChange(); setSelectedId(null); }
-    catch (e) { toast(extractError(e), { type: 'error' }); }
+  const deleteCat = async () => {
+    if (!deleteConfirm) return;
+    setDeleting(true);
+    try {
+      await Api.deleteInspirationCategory(deleteConfirm.id);
+      toast('Field deleted', { type: 'success' });
+      onChange();
+      setSelectedId(null);
+      setDeleteConfirm(null);
+    } catch (e) {
+      toast(extractError(e), { type: 'error' });
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -301,10 +314,22 @@ function LibraryTab({ categories, canEdit, toast, onChange }: {
 
       {selectedId ? (
         <CategoryDetail key={selectedId} categoryId={selectedId} canEdit={canEdit} toast={toast}
-          onDeleted={(id, name) => deleteCat(id, name)} onImagesChanged={onChange} />
+          onDeleted={(id, name) => setDeleteConfirm({ id, name })} onImagesChanged={onChange} />
       ) : (
         <Card><Empty label="Select a field to manage its reference images." /></Card>
       )}
+
+      <ConfirmDialog
+        open={deleteConfirm !== null}
+        title="Delete field?"
+        description={`This will permanently delete "${deleteConfirm?.name}" and all its reference images. This action cannot be undone.`}
+        actionLabel="Delete"
+        cancelLabel="Cancel"
+        isDangerous={true}
+        isLoading={deleting}
+        onConfirm={deleteCat}
+        onCancel={() => setDeleteConfirm(null)}
+      />
     </div>
   );
 }
@@ -316,6 +341,8 @@ function CategoryDetail({ categoryId, canEdit, toast, onDeleted, onImagesChanged
   const detail = useAsync<InspirationCategoryDetailDTO>(() => Api.inspirationCategory(categoryId), [categoryId], { key: `insp-cat:${categoryId}` });
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [deleteImageConfirm, setDeleteImageConfirm] = useState<string | null>(null);
+  const [deletingImage, setDeletingImage] = useState(false);
 
   if (detail.loading) return <Card><Loading /></Card>;
   if (detail.error || !detail.data) return <Card><ErrorState message={detail.error ?? 'Not found'} onRetry={detail.refetch} /></Card>;
@@ -333,12 +360,23 @@ function CategoryDetail({ categoryId, canEdit, toast, onDeleted, onImagesChanged
       if (fileRef.current) fileRef.current.value = '';
     }
   };
-  const delImage = async (id: string) => {
-    try { await Api.deleteInspirationImage(id); detail.refetch(); onImagesChanged(); }
-    catch (e) { toast(extractError(e), { type: 'error' }); }
+  const delImage = async () => {
+    if (!deleteImageConfirm) return;
+    setDeletingImage(true);
+    try {
+      await Api.deleteInspirationImage(deleteImageConfirm);
+      detail.refetch();
+      onImagesChanged();
+      setDeleteImageConfirm(null);
+    } catch (e) {
+      toast(extractError(e), { type: 'error' });
+    } finally {
+      setDeletingImage(false);
+    }
   };
 
   return (
+    <>
     <Card title={cat.name} sub={cat.description ?? `${cat.images.length} reference image(s)`}
       right={
         <div style={{ display: 'flex', gap: 8 }}>
@@ -364,7 +402,7 @@ function CategoryDetail({ categoryId, canEdit, toast, onDeleted, onImagesChanged
             <div key={img.id} className="rise" style={{ position: 'relative', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--line)', background: 'var(--surface-2)' }}>
               <img src={img.url} alt={img.fileName} style={{ display: 'block', width: '100%', height: 140, objectFit: 'cover' }} />
               {canEdit && (
-                <button className="icon-btn" onClick={() => delImage(img.id)} title="Remove"
+                <button className="icon-btn" onClick={() => setDeleteImageConfirm(img.id)} title="Remove"
                   style={{ position: 'absolute', top: 6, right: 6, background: 'rgba(0,0,0,.55)', color: '#fff' }}>
                   <Icon name="x" size={14} />
                 </button>
@@ -374,6 +412,20 @@ function CategoryDetail({ categoryId, canEdit, toast, onDeleted, onImagesChanged
         </div>
       )}
     </Card>
+
+    {/* Image delete confirmation */}
+    <ConfirmDialog
+      open={deleteImageConfirm !== null}
+      title="Delete reference image?"
+      description="This will permanently remove this reference image from the field. This action cannot be undone."
+      actionLabel="Delete"
+      cancelLabel="Cancel"
+      isDangerous={true}
+      isLoading={deletingImage}
+      onConfirm={delImage}
+      onCancel={() => setDeleteImageConfirm(null)}
+    />
+    </>
   );
 }
 
