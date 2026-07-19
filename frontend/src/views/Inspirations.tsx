@@ -5,7 +5,9 @@ import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { FormatGrid } from '../components/FormatGrid';
 import { Page, PageHead, Card } from '../components/ui';
+import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { Empty, Loading, ErrorState } from '../components/Async';
+import { EmptyState } from '../components/EmptyState';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
 import {
@@ -35,19 +37,28 @@ export default function InspirationsView() {
 
   return (
     <Page>
-      <PageHead title="Inspirations" sub="Reference-image libraries by field — generate posters in that style"
-        actions={
-          <div style={{ display: 'flex', gap: 6, background: 'var(--surface-2)', padding: 4, borderRadius: 10 }}>
-            {(['generate', 'library'] as const).map((t) => (
-              <button key={t} className={`btn btn-sm ${tab === t ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setTab(t)}>
-                <Icon name={t === 'generate' ? 'sparkles' : 'layers'} size={14} />{t === 'generate' ? 'Generate' : 'Manage library'}
-              </button>
-            ))}
-          </div>
-        } />
+      <Breadcrumb />
+      <PageHeader
+        title="Inspirations"
+        description="Reference-image libraries by field — generate posters in that style"
+      >
+        <div style={{ display: 'flex', gap: 6, background: 'var(--background-secondary-subtle)', padding: 4, borderRadius: 'var(--radius-sm)' }}>
+          {(['generate', 'library'] as const).map((t) => (
+            <button key={t} className={`btn btn-sm ${tab === t ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setTab(t)}>
+              <Icon name={t === 'generate' ? 'sparkles' : 'layers'} size={14} />{t === 'generate' ? 'Generate' : 'Manage library'}
+            </button>
+          ))}
+        </div>
+      </PageHeader>
 
       {tab === 'generate' ? (
-        !client ? <Empty label="Select a client to generate posters." /> : (
+        !client ? (
+          <EmptyState
+            icon="briefcase"
+            title="Select a client"
+            description="Choose a client from the dashboard to start generating posters using inspiration categories."
+          />
+        ) : (
           <GenerateTab
             client={client}
             categories={cats.data ?? []}

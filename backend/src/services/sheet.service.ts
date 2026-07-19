@@ -3,6 +3,7 @@ import type { Client } from '@prisma/client';
 import { authForClient } from './google.service.js';
 import { rowHash } from '../lib/crypto.js';
 import { env } from '../config/env.js';
+import { concurrentLimiter } from '../lib/concurrent-limiter.js';
 
 /** Effective sheet id/range: per-client value, else the global env default. */
 export function effectiveSheet(client: Client): { sheetId: string; range: string } {
@@ -43,25 +44,33 @@ export async function createClientSheetTab(client: Client, tabName: string): Pro
 
   let title = safeTabName(tabName);
   try {
-    await sheets.spreadsheets.batchUpdate({
-      spreadsheetId: sheetId,
-      requestBody: { requests: [{ addSheet: { properties: { title } } }] },
-    });
+    // Rate limit: max 10 concurrent Google Sheets API calls
+    await concurrentLimiter.run('google-sheets', () =>
+      sheets.spreadsheets.batchUpdate({
+        spreadsheetId: sheetId,
+        requestBody: { requests: [{ addSheet: { properties: { title } } }] },
+      })
+    );
   } catch {
     // a tab with that name already exists — disambiguate with a short id suffix
     title = safeTabName(`${tabName} ${client.id.slice(-4)}`);
-    await sheets.spreadsheets.batchUpdate({
-      spreadsheetId: sheetId,
-      requestBody: { requests: [{ addSheet: { properties: { title } } }] },
-    });
+    await concurrentLimiter.run('google-sheets', () =>
+      sheets.spreadsheets.batchUpdate({
+        spreadsheetId: sheetId,
+        requestBody: { requests: [{ addSheet: { properties: { title } } }] },
+      })
+    );
   }
 
-  await sheets.spreadsheets.values.update({
-    spreadsheetId: sheetId,
-    range: `'${title}'!A1`,
-    valueInputOption: 'RAW',
-    requestBody: { values: [DEFAULT_SHEET_HEADER] },
-  });
+  // Rate limit: max 10 concurrent Google Sheets API calls
+  await concurrentLimiter.run('google-sheets', () =>
+    sheets.spreadsheets.values.update({
+      spreadsheetId: sheetId,
+      range: `'${title}'!A1`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [DEFAULT_SHEET_HEADER] },
+    })
+  );
   return { sheetId, range: `'${title}'!A1:Z1000` };
 }
 
@@ -100,10 +109,13 @@ export async function fetchRawRows(client: Client): Promise<RawSheet> {
   const sheets = google.sheets({ version: 'v4', auth: auth as never });
 
   try {
-    const res = await sheets.spreadsheets.values.get({
-      spreadsheetId: sheetId,
-      range,
-    });
+    // Rate limit: max 10 concurrent Google Sheets API calls
+    const res = await concurrentLimiter.run('google-sheets', () =>
+      sheets.spreadsheets.values.get({
+        spreadsheetId: sheetId,
+        range,
+      })
+    );
     const values = res.data.values ?? [];
 
     if (!values || values.length === 0) {
@@ -143,17 +155,22 @@ export async function writeSheet(client: Client, header: string[], rows: Record<
 
   const values: string[][] = [header, ...rows.map((r) => header.map((h) => sanitizeCell(String(r[h] ?? ''))))];
 
-  await sheets.spreadsheets.values.update({
-    spreadsheetId: sheetId,
-    range: `${tabPrefix}A1`,
-    valueInputOption: 'RAW',
-    requestBody: { values },
-  });
+  // Rate limit: max 10 concurrent Google Sheets API calls
+  await concurrentLimiter.run('google-sheets', () =>
+    sheets.spreadsheets.values.update({
+      spreadsheetId: sheetId,
+      range: `${tabPrefix}A1`,
+      valueInputOption: 'RAW',
+      requestBody: { values },
+    })
+  );
   // clear anything previously below the new grid (handles deleted rows)
-  await sheets.spreadsheets.values.clear({
-    spreadsheetId: sheetId,
-    range: `${tabPrefix}A${values.length + 1}:Z1000`,
-  }).catch(() => { /* nothing below to clear */ });
+  await concurrentLimiter.run('google-sheets', () =>
+    sheets.spreadsheets.values.clear({
+      spreadsheetId: sheetId,
+      range: `${tabPrefix}A${values.length + 1}:Z1000`,
+    })
+  ).catch(() => { /* nothing below to clear */ });
 
   return rows.length;
 }

@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppProvider } from './lib/appContext';
+import { ThemeProvider } from './theme/ThemeProvider';
 import { Layout } from './components/Shell';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import Login from './views/Login';
@@ -19,6 +20,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <ErrorBoundary>
+      <ThemeProvider defaultTheme="light" persistTheme>
       <AppProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -47,6 +49,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/posters" replace />} />
         </Routes>
       </AppProvider>
+      </ThemeProvider>
       </ErrorBoundary>
     </BrowserRouter>
   );

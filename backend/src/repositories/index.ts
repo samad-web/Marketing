@@ -29,13 +29,47 @@ export const formatRepo = {
 };
 
 export const templateRepo = {
-  listByClient: (clientId: string) => prisma.posterTemplate.findMany({ where: { clientId } }),
-  byId: (id: string) => prisma.posterTemplate.findUnique({ where: { id } }),
+  listByClient: (clientId: string) =>
+    prisma.posterTemplate.findMany({
+      where: { clientId },
+      include: { currentVersion: true },
+      orderBy: { updatedAt: 'desc' },
+    }),
+  byId: (id: string) =>
+    prisma.posterTemplate.findUnique({ where: { id }, include: { currentVersion: true } }),
   /** Tenant-scoped read — returns null if the template belongs to another client. */
   byIdForClient: (clientId: string, id: string) =>
-    prisma.posterTemplate.findFirst({ where: { id, clientId } }),
+    prisma.posterTemplate.findFirst({
+      where: { id, clientId },
+      include: { currentVersion: true },
+    }),
   create: (data: Prisma.PosterTemplateCreateInput) => prisma.posterTemplate.create({ data }),
-  update: (id: string, data: Prisma.PosterTemplateUpdateInput) => prisma.posterTemplate.update({ where: { id }, data }),
+  update: (id: string, data: Prisma.PosterTemplateUpdateInput) =>
+    prisma.posterTemplate.update({ where: { id }, data, include: { currentVersion: true } }),
+};
+
+export const templateVersionRepo = {
+  byId: (id: string) => prisma.posterTemplateVersion.findUnique({ where: { id } }),
+  byTemplateAndNumber: (templateId: string, versionNumber: number) =>
+    prisma.posterTemplateVersion.findFirst({
+      where: { templateId, versionNumber },
+    }),
+  listByTemplate: (templateId: string, take = 50) =>
+    prisma.posterTemplateVersion.findMany({
+      where: { templateId },
+      orderBy: { versionNumber: 'desc' },
+      take,
+    }),
+  create: (data: Prisma.PosterTemplateVersionCreateInput) =>
+    prisma.posterTemplateVersion.create({ data }),
+  latestNumber: async (templateId: string): Promise<number> => {
+    const latest = await prisma.posterTemplateVersion.findFirst({
+      where: { templateId },
+      orderBy: { versionNumber: 'desc' },
+      select: { versionNumber: true },
+    });
+    return latest?.versionNumber ?? 0;
+  },
 };
 
 export const posterSetRepo = {
@@ -250,10 +284,48 @@ export const syncLogRepo = {
   create: (data: Prisma.SyncLogCreateInput) => prisma.syncLog.create({ data }),
 };
 
+export const generationSessionRepo = {
+  create: (data: Prisma.GenerationSessionCreateInput) => prisma.generationSession.create({ data }),
+  byJobId: (jobId: string) => prisma.generationSession.findUnique({ where: { jobId } }),
+  byIdForClient: (clientId: string, sessionId: string) =>
+    prisma.generationSession.findFirst({ where: { id: sessionId, clientId } }),
+  update: (id: string, data: Prisma.GenerationSessionUpdateInput) =>
+    prisma.generationSession.update({ where: { id }, data }),
+  listByClient: (clientId: string, take = 50) =>
+    prisma.generationSession.findMany({ where: { clientId }, orderBy: { startedAt: 'desc' }, take }),
+};
+
+export const aiUsageRepo = {
+  create: (data: Prisma.AiUsageCreateInput) => prisma.aiUsage.create({ data }),
+  listByClient: (clientId: string, take = 50) =>
+    prisma.aiUsage.findMany({ where: { clientId }, orderBy: { createdAt: 'desc' }, take }),
+  summaryByClient: (clientId: string, sinceDate: Date) =>
+    prisma.aiUsage.findMany({ where: { clientId, createdAt: { gte: sinceDate } } }),
+};
+
 export const userRepo = {
   byEmail: (email: string) => prisma.user.findUnique({ where: { email } }),
   byId: (id: string) => prisma.user.findUnique({ where: { id } }),
   list: () => prisma.user.findMany({ orderBy: { createdAt: 'asc' } }),
   create: (data: Prisma.UserCreateInput) => prisma.user.create({ data }),
   touch: (id: string) => prisma.user.update({ where: { id }, data: { lastActiveAt: new Date() } }),
+};
+
+export const auditEventRepo = {
+  create: (data: Prisma.AuditEventCreateInput) => prisma.auditEvent.create({ data }),
+  listByClient: (clientId: string, take = 50, skip = 0) =>
+    prisma.auditEvent.findMany({
+      where: { clientId },
+      orderBy: { createdAt: 'desc' },
+      take,
+      skip,
+    }),
+  listByEntity: (clientId: string, entityType: string, entityId: string, take = 50) =>
+    prisma.auditEvent.findMany({
+      where: { clientId, entityType, entityId },
+      orderBy: { createdAt: 'desc' },
+      take,
+    }),
+  countByClient: (clientId: string) =>
+    prisma.auditEvent.count({ where: { clientId } }),
 };

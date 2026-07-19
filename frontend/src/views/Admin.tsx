@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Page, PageHead, Card, Toggle, Avatar, STATUS_META, thS, tdS } from '../components/ui';
+import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
 import { NewClientModal } from '../components/NewClientModal';
 import { useApp } from '../lib/appContext';
@@ -23,7 +24,16 @@ export function AdminView() {
 
   return (
     <Page>
-      <PageHead title="Global admin" sub="Clients, org-wide users and format presets" actions={<button className="btn btn-primary" onClick={() => toast('Invite teammate by email')}><Icon name="plus" size={16} />Invite user</button>} />
+      <Breadcrumb />
+      <PageHeader
+        title="Global admin"
+        description="Clients, org-wide users and format presets"
+        action={{
+          label: 'Invite user',
+          icon: 'plus',
+          onClick: () => toast('Invite teammate by email'),
+        }}
+      />
 
       <Card title="Clients" sub="Open a client to view its dashboard" right={user?.role === 'Admin' && <button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}><Icon name="plus" size={14} />New client</button>}>
         {clients.length === 0 ? <Empty label="No clients yet. Use the “New client” button to add one." /> : (
@@ -102,15 +112,19 @@ export function HealthView() {
 
   return (
     <Page>
-      <PageHead title="System health" sub="Live infrastructure & queue monitors" actions={
-        <AsyncBoundary state={health}>
-          {(h) => (
-            <span className="pill" style={{ background: `color-mix(in oklab, ${h.status === 'ok' ? 'var(--ok)' : 'var(--err)'} 14%, transparent)`, color: h.status === 'ok' ? 'var(--ok)' : 'var(--err)', height: 32, fontSize: 12.5 }}>
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: h.status === 'ok' ? 'var(--ok)' : 'var(--err)' }} />{h.status === 'ok' ? 'All systems operational' : 'Degraded'}
-            </span>
-          )}
-        </AsyncBoundary>
-      } />
+      <Breadcrumb />
+      <AsyncBoundary state={health}>
+        {(h) => (
+          <PageHeader
+            title="System health"
+            description="Live infrastructure & queue monitors"
+            status={{
+              label: h.status === 'ok' ? 'Operational' : 'Degraded',
+              type: h.status === 'ok' ? 'success' : 'error',
+            }}
+          />
+        )}
+      </AsyncBoundary>
 
       <AsyncBoundary state={health}>
         {(h) => (

@@ -13,9 +13,14 @@ import { rowHash } from '../lib/crypto.js';
 import { validateSheetStructure } from '../lib/sheet-validator.js';
 import { clientRepo, posterSetRepo, posterRepo, templateRepo, formatRepo, inspirationCategoryRepo } from '../repositories/index.js';
 import { loadRefImages } from './inspiration.service.js';
+import { checkCredits, recordUsage, recordFailedUsage } from './ai-credit.service.js';
+import { isCancelled, clearCancellation } from '../lib/cancellation.js';
+import { createSession, checkpointRow, completeSession, failSession, cancelSession } from './generation-session.service.js';
+import { logAuditEvent } from './audit.service.js';
 import type { SafeZone, Frequency } from '@poster/shared';
 
 export interface GenerateInput {
+  jobId?: string;
   clientId: string;
   templateId: string;
   formatIds: string[];
@@ -124,11 +129,52 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
   if (!client) throw new Error(`Client ${input.clientId} not found`);
   const template = await templateRepo.byId(input.templateId);
   if (!template) throw new Error(`Template ${input.templateId} not found`);
+  if (!template.currentVersion) throw new Error(`Template ${input.templateId} has no versions`);
+
   const formats = await formatRepo.byIds(input.formatIds);
   if (!formats.length) throw new Error('No valid formats selected');
 
+  const templateVersion = template.currentVersion;
   const style = styleForTemplate(template.name);
-  const safe = (template.safeZoneJson as unknown as SafeZone) ?? { top: 7, right: 7, bottom: 7, left: 7 };
+  const safe = (templateVersion.safeZoneJson as unknown as SafeZone) ?? { top: 7, right: 7, bottom: 7, left: 7 };
+
+  // Log generation started
+  await logAuditEvent({
+    clientId: client.id,
+    eventType: 'GENERATION_STARTED',
+    action: 'start',
+    description: `Generation started for template "${template.name}" with ${formats.length} formats`,
+    entityType: 'template',
+    entityId: template.id,
+    details: {
+      jobId: input.jobId,
+      mode: input.mode,
+      formatCount: formats.length,
+    },
+  }).catch(() => {});
+
+  // Create or resume generation session
+  let sessionId: string | null = null;
+  let resumeFromRowIndex = 0;
+
+  if (input.jobId) {
+    try {
+      sessionId = await createSession({
+        clientId: client.id,
+        jobId: input.jobId,
+        templateId: template.id,
+        formatIds: input.formatIds,
+        mode: (input.mode as 'template' | 'ai') || 'template',
+        prompt: input.prompt,
+        totalRows: 0, // Will update after fetching rows
+      });
+      logger.info('Generation session created', { sessionId, jobId: input.jobId });
+    } catch (err) {
+      logger.warn('Failed to create generation session, continuing without session tracking', {
+        err: String(err),
+      });
+    }
+  }
 
   progressBus.publish(client.id, { type: 'queued', rows: 0 });
 
@@ -198,7 +244,39 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
   let totalFailed = 0;
   const allFailedFormats: string[] = [];
 
-  for (const row of targetRows) {
+  // Update session with total rows
+  if (sessionId) {
+    await checkpointRow(sessionId, resumeFromRowIndex, 0, 0).catch((err) => {
+      logger.error('Failed to update session totalRows', { err: String(err) });
+    });
+  }
+
+  for (let rowIndex = 0; rowIndex < targetRows.length; rowIndex++) {
+    const row = targetRows[rowIndex];
+
+    // Skip already-processed rows when resuming
+    if (sessionId && rowIndex < resumeFromRowIndex) {
+      logger.debug('Skipping already-processed row (resuming)', { rowIndex, sessionId });
+      setsDone += 1;
+      done += formats.length;
+      continue;
+    }
+    // Check for cancellation before processing each row
+    if (input.jobId && await isCancelled(input.jobId)) {
+      logger.info('Generation cancelled', { jobId: input.jobId, clientId: client.id, processedSets: setsDone });
+      progressBus.publish(client.id, { type: 'cancelled', sets: setsDone, total: targetRows.length });
+      // Mark session as cancelled
+      if (sessionId) {
+        await cancelSession(sessionId).catch((err) => {
+          logger.error('Failed to mark session as cancelled', { err: String(err) });
+        });
+      }
+      await clearCancellation(input.jobId).catch((err) => {
+        logger.error('Failed to clear cancellation flag', { jobId: input.jobId, err: String(err) });
+      });
+      return { posters: done, sets: setsDone, failed: totalFailed, failedFormats: allFailedFormats };
+    }
+
     const data = rowToPosterData(row.cells, `set-${row.hash.slice(0, 6)}`);
     const sched = scheduleFromCells(row.cells);
     const dateStr = pickCell(row.cells, 'date', 'send date', 'scheduled');
@@ -217,6 +295,7 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
     const set = await posterSetRepo.upsertByRowHash(client.id, row.hash, {
       client: { connect: { id: client.id } },
       template: { connect: { id: template.id } },
+      templateVersion: { connect: { id: templateVersion.id } },
       sourceRowHash: row.hash,
       ...setData,
     });
@@ -291,7 +370,45 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
 
     await posterSetRepo.updateStatus(set.id, newStatus);
     setsDone += 1;
+
+    // Checkpoint progress after each row (for resumable generation)
+    if (sessionId) {
+      await checkpointRow(sessionId, rowIndex + 1, setsDone, done).catch((err) => {
+        logger.error('Failed to checkpoint session', { sessionId, err: String(err) });
+      });
+    }
   }
+
+  // Clear cancellation flag on successful completion
+  if (input.jobId) {
+    await clearCancellation(input.jobId).catch((err) => {
+      logger.error('Failed to clear cancellation flag', { jobId: input.jobId, err: String(err) });
+    });
+  }
+
+  // Mark session as completed
+  if (sessionId) {
+    await completeSession(sessionId).catch((err) => {
+      logger.error('Failed to mark session as completed', { sessionId, err: String(err) });
+    });
+  }
+
+  // Log generation completed
+  await logAuditEvent({
+    clientId: client.id,
+    eventType: 'GENERATION_COMPLETED',
+    action: 'complete',
+    description: `Generation completed: ${done} posters from ${targetRows.length} sets`,
+    entityType: 'template',
+    entityId: template.id,
+    severity: totalFailed > 0 ? 'warning' : 'info',
+    details: {
+      jobId: input.jobId,
+      postersGenerated: done,
+      setsProcessed: targetRows.length,
+      failedFormats: totalFailed,
+    },
+  }).catch(() => {});
 
   progressBus.publish(client.id, { type: 'done', total: done, sets: targetRows.length });
   return {
@@ -334,16 +451,36 @@ export async function runAiGeneration(input: AiGenerateInput): Promise<{ setId: 
   const formats = await formatRepo.byIds(input.formatIds);
   if (!formats.length) throw new Error('No valid formats selected');
 
+  // Check credits before generation
+  const hasCredits = await checkCredits(client.id, formats.length);
+  if (!hasCredits) {
+    throw new Error('Insufficient credits for this generation');
+  }
+
   // PosterSet requires a template FK; AI ignores its style. Reuse the client's
   // first template, or create a minimal placeholder if they have none.
-  const templates = await templateRepo.listByClient(client.id);
-  const template = templates[0] ?? await templateRepo.create({
-    client: { connect: { id: client.id } },
-    name: 'AI',
-    safeZoneJson: { top: 7, right: 7, bottom: 7, left: 7 } as never,
-    layersJson: [] as never,
-    defaultFormats: [],
-  });
+  let templates = await templateRepo.listByClient(client.id);
+  let template = templates[0];
+
+  if (!template) {
+    // Create minimal template for AI generation
+    const { createVersion } = await import('./template-version.service.js');
+    template = await templateRepo.create({
+      client: { connect: { id: client.id } },
+      name: 'AI',
+    });
+    // Create Version 1 for the new template
+    const versionId = await createVersion({
+      templateId: template.id,
+      description: 'AI template v1',
+      createdBy: 'system',
+    });
+    template = await templateRepo.byId(template.id);
+  }
+
+  if (!template?.currentVersion) {
+    throw new Error(`Template ${template?.id} has no versions`);
+  }
 
   progressBus.publish(client.id, { type: 'queued', rows: 1 });
 
@@ -367,6 +504,7 @@ export async function runAiGeneration(input: AiGenerateInput): Promise<{ setId: 
   const set = await posterSetRepo.create({
     client: { connect: { id: client.id } },
     template: { connect: { id: template.id } },
+    templateVersion: { connect: { id: template.currentVersion.id } },
     sourceRowHash,
     caption: input.caption ?? null,
     dataJson: { prompt, headline: input.caption || prompt.slice(0, 80), mode: 'ai' } as never,
@@ -398,13 +536,32 @@ export async function runAiGeneration(input: AiGenerateInput): Promise<{ setId: 
   // If nothing rendered (e.g. bad key / unverified org), roll back the empty set
   // and surface the real reason to the caller.
   if (done === 0) {
+    // Record failed attempt (no credit deduction)
+    const errorMsg = lastErr instanceof Error ? lastErr.message : 'AI generation failed';
+    await recordFailedUsage(client.id, set.id, prompt, 'gpt-image-1', errorMsg, formats.length).catch((err) => {
+      logger.error('Failed to record failed AI usage', { err: String(err) });
+    });
     await posterSetRepo.delete(set.id).catch(() => {});
     throw lastErr instanceof Error ? lastErr : new Error('AI generation failed');
   }
 
+  // Record successful usage (deduct credits)
+  await recordUsage(client.id, set.id, prompt, 'gpt-image-1', done).catch((err) => {
+    logger.error('Failed to record AI usage', { err: String(err) });
+  });
+
   await posterSetRepo.updateStatus(set.id, 'pending');
   progressBus.publish(client.id, { type: 'done', total: done, sets: 1 });
   return { setId: set.id, posters: done };
+}
+
+export interface RetryFailedFormatsInput {
+  posterSetId: string;
+  clientId: string;
+  templateId: string;
+  formatIds: string[];
+  mode?: 'template' | 'ai';
+  prompt?: string;
 }
 
 export interface InspirationGenerateInput {
@@ -438,6 +595,12 @@ export async function runInspirationGeneration(
   if (!category) throw new Error('Inspiration category not found');
   const formats = await formatRepo.byIds(input.formatIds);
   if (!formats.length) throw new Error('No valid formats selected');
+
+  // Check credits before generation
+  const hasCredits = await checkCredits(client.id, formats.length);
+  if (!hasCredits) {
+    throw new Error('Insufficient credits for this generation');
+  }
 
   const refs = await loadRefImages(category.id);
   // Combine the category's style guidance with the user's prompt.
@@ -509,13 +672,114 @@ export async function runInspirationGeneration(
   }
 
   if (done === 0) {
+    // Record failed attempt (no credit deduction)
+    const errorMsg = lastErr instanceof Error ? lastErr.message : 'Inspiration generation failed';
+    await recordFailedUsage(client.id, set.id, prompt, 'gpt-image-1', errorMsg, formats.length).catch((err) => {
+      logger.error('Failed to record failed AI usage', { err: String(err) });
+    });
     await posterSetRepo.delete(set.id).catch(() => {});
     throw lastErr instanceof Error ? lastErr : new Error('Inspiration generation failed');
   }
 
+  // Record successful usage (deduct credits)
+  await recordUsage(client.id, set.id, prompt, 'gpt-image-1', done).catch((err) => {
+    logger.error('Failed to record AI usage', { err: String(err) });
+  });
+
   await posterSetRepo.updateStatus(set.id, 'pending');
   progressBus.publish(client.id, { type: 'done', total: done, sets: 1 });
   return { setId: set.id, posters: done };
+}
+
+/**
+ * Retry only the failed formats for a PosterSet.
+ * Regenerates missing/failed formats, clears renderErrors on success.
+ */
+export async function retryFailedFormats(input: RetryFailedFormatsInput): Promise<{ posters: number }> {
+  const client = await clientRepo.byId(input.clientId);
+  if (!client) throw new Error(`Client ${input.clientId} not found`);
+
+  const set = await posterSetRepo.byId(input.posterSetId);
+  if (!set) throw new Error(`PosterSet ${input.posterSetId} not found`);
+
+  const template = await templateRepo.byId(input.templateId);
+  if (!template) throw new Error(`Template ${input.templateId} not found`);
+
+  // Use the ORIGINAL template version that created this set (for consistency)
+  // In future, we can add an option to use current version for "fresh branding"
+  const { getVersion } = await import('./template-version.service.js');
+  const templateVersion = await getVersion(set.templateVersionId);
+
+  const formats = await formatRepo.byIds(input.formatIds);
+  if (!formats.length) throw new Error('No formats to retry');
+
+  const style = styleForTemplate(template.name);
+  const safe = (templateVersion.safeZoneJson as unknown as SafeZone) ?? { top: 7, right: 7, bottom: 7, left: 7 };
+
+  logger.info('Retrying failed formats', {
+    posterSetId: set.id,
+    failedFormats: input.formatIds.length,
+  });
+
+  progressBus.publish(client.id, { type: 'set-start', setSlug: 'retry', formats: formats.length });
+
+  const aiPrompt =
+    input.mode === 'ai' ? (input.prompt?.trim() || ai.promptFromCells((set.dataJson as any) || {})) : null;
+
+  let done = 0;
+  const renderResults: Array<{ formatId: string; success: boolean; error?: string }> = [];
+
+  for (const fmt of formats) {
+    const fileName = posterFileName('retry', new Date().toISOString().slice(0, 10), fmt.slug);
+    try {
+      const buffer = aiPrompt
+        ? await ai.generatePoster(aiPrompt, fmt.width, fmt.height)
+        : await renderPoster((set.dataJson as any) || {}, {
+            width: fmt.width,
+            height: fmt.height,
+            style,
+            safeZone: safe,
+          });
+
+      await storeBuffer(client, fmt, set.id, fileName, buffer, 'retry');
+      renderResults.push({ formatId: fmt.id, success: true });
+      done += 1;
+      progressBus.publish(client.id, { type: 'poster', fileName, setSlug: 'retry', formatSlug: fmt.slug });
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      logger.warn('Format retry failed', { formatId: fmt.id, error: errorMessage });
+      renderResults.push({ formatId: fmt.id, success: false, error: errorMessage });
+    }
+  }
+
+  // Determine new status
+  const successCount = renderResults.filter(r => r.success).length;
+  let newStatus: 'pending' | 'partial' | 'failed';
+
+  if (successCount === renderResults.length) {
+    // All formats retried successfully
+    newStatus = 'pending';
+    // Clear renderErrors since all succeeded now
+    await posterSetRepo.update(set.id, { renderErrors: null });
+    logger.info('All retry formats succeeded, renderErrors cleared', { posterSetId: set.id });
+  } else if (successCount > 0) {
+    // Some still failing
+    newStatus = 'partial';
+    const errors = renderResults.filter(r => !r.success).map(r => ({
+      formatId: r.formatId,
+      error: r.error || 'Unknown error',
+    }));
+    await posterSetRepo.update(set.id, { renderErrors: JSON.stringify(errors) });
+    logger.info('Partial retry success', { posterSetId: set.id, succeeded: successCount });
+  } else {
+    // All still failing
+    newStatus = 'failed';
+  }
+
+  await posterSetRepo.updateStatus(set.id, newStatus);
+  progressBus.publish(client.id, { type: 'done', total: done, sets: 1 });
+
+  return { posters: done };
 }
 
 /** Persist a rendered poster buffer: Drive (best-effort) + local cache + DB. */

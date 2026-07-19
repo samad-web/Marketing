@@ -53,9 +53,24 @@ export interface SocialFormatDTO {
   id: string; name: string; platform: string; width: number; height: number;
   slug: string; isDefault: boolean; active: boolean;
 }
+export interface TemplateVersionDTO {
+  id: string;
+  templateId: string;
+  versionNumber: number;
+  description?: string;
+  baseWidth: number;
+  baseHeight: number;
+  safeZoneJson: SafeZone;
+  layersJson: TemplateLayer[];
+  defaultFormats: string[];
+  createdAt: string;
+}
+
 export interface TemplateDTO {
-  id: string; clientId: string; name: string; baseWidth: number; baseHeight: number;
-  safeZoneJson: SafeZone; layersJson: TemplateLayer[]; defaultFormats: string[]; createdAt: string;
+  id: string; clientId: string; name: string;
+  currentVersion?: TemplateVersionDTO;
+  baseWidth?: number; baseHeight?: number;
+  safeZoneJson?: SafeZone; layersJson?: TemplateLayer[]; defaultFormats?: string[]; createdAt: string;
 }
 export interface PosterDTO {
   id: string; setId: string; clientId: string; formatId: string; fileName: string;

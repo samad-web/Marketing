@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { Icon } from '../components/Icon';
 import { Page, PageHead, Card, StatusPill } from '../components/ui';
+import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
+import { EmptyState } from '../components/EmptyState';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
 import { Api, type PosterSetDTO, type Frequency } from '../lib/api';
@@ -76,17 +78,41 @@ export default function ScheduleView() {
 
   return (
     <Page>
-      <PageHead title="Schedule" sub="Upcoming WhatsApp sends — seeded from the sheet, adjustable here" actions={
-        <button className="btn btn-ghost" onClick={() => schedule.refetch()}><Icon name="refresh" size={16} />Refresh</button>
-      } />
+      <Breadcrumb />
+      <PageHeader
+        title="Schedule"
+        description="Upcoming WhatsApp sends — seeded from the sheet, adjustable here"
+        secondaryAction={{
+          label: 'Refresh',
+          icon: 'refresh',
+          onClick: () => schedule.refetch(),
+        }}
+      />
 
       <Card title="Timezone" sub="Send times are interpreted in this timezone">
         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 22 }}>{client.timezone}</div>
       </Card>
 
       <Card title="Upcoming fires" sub="Cron checks every minute · idempotent per occurrence">
-        <AsyncBoundary state={schedule} empty={(s) => s.upcoming.length === 0} emptyLabel="Nothing scheduled. Generate a sheet concept that has a date.">
-          {(s) => (
+        <AsyncBoundary
+          state={schedule}
+          empty={(s) => s.upcoming.length === 0}
+        >
+          {(s) => {
+            if (s.upcoming.length === 0) {
+              return (
+                <EmptyState
+                  icon="calendar"
+                  title="Nothing scheduled"
+                  description="Generate concepts in the Sheet tab and set dates to schedule WhatsApp sends. Scheduled content will appear here."
+                  primaryAction={{
+                    label: 'Go to Sheet',
+                    onClick: () => null,
+                  }}
+                />
+              );
+            }
+            return (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {s.upcoming.map((u, i) => {
                 const c = campaignFromSet(u);
@@ -106,7 +132,8 @@ export default function ScheduleView() {
                 );
               })}
             </div>
-          )}
+            );
+          }}
         </AsyncBoundary>
       </Card>
 

@@ -121,3 +121,40 @@ export async function withLock<T>(
     });
   }
 }
+
+/**
+ * Check if a lock is currently held (non-blocking).
+ * Returns true if lock exists, false otherwise.
+ */
+export async function isLockHeld(key: string): Promise<boolean> {
+  const lockKey = `lock:${key}`;
+  try {
+    const exists = await redis.exists(lockKey);
+    return exists === 1;
+  } catch (err) {
+    logger.error('Lock check failed', { key, err: String(err) });
+    return false;
+  }
+}
+
+/**
+ * Attempt to acquire a lock without retries (non-blocking).
+ * Returns token if successful, null if lock already held.
+ */
+export async function tryAcquireLock(key: string, ttlSeconds = 1800): Promise<string | null> {
+  const token = `${Date.now()}-${Math.random()}`;
+  const lockKey = `lock:${key}`;
+
+  try {
+    const result = await redis.set(lockKey, token, 'EX', ttlSeconds, 'NX');
+    if (result === 'OK') {
+      logger.info('Generation lock acquired', { key, ttlSeconds });
+      return token;
+    }
+    logger.info('Generation already running', { key });
+    return null;
+  } catch (err) {
+    logger.error('Lock acquisition failed', { key, err: String(err) });
+    throw err;
+  }
+}

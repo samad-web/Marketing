@@ -1,7 +1,8 @@
 /* ===== App shell: Sidebar + Topbar + Layout ===== */
-import { type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from './Icon';
+import { Breadcrumb } from './Navigation';
 import { NAV } from '../lib/data';
 import { useApp } from '../lib/appContext';
 
@@ -9,9 +10,43 @@ function initials(name: string) {
   return name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 }
 
+// Group navigation items by category
+const NAV_GROUPS = [
+  {
+    group: 'Workspace',
+    items: NAV.slice(0, 2), // Dashboard, Overview
+  },
+  {
+    group: 'Create',
+    items: NAV.slice(2, 5), // AI Studio, Inspirations, Generate
+  },
+  {
+    group: 'Content',
+    items: NAV.slice(5, 10), // Posters, Templates, Sheet, Schedule, Logs
+  },
+  {
+    group: 'Administration',
+    items: NAV.slice(10), // Settings
+  },
+];
+
 function Sidebar() {
   const { user, logout } = useApp();
   const navigate = useNavigate();
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    Workspace: true,
+    Create: true,
+    Content: true,
+    Administration: false,
+  });
+
+  const toggleGroup = (group: string) => {
+    setExpandedGroups((prev) => ({
+      ...prev,
+      [group]: !prev[group],
+    }));
+  };
+
   return (
     <aside className="sidebar">
       <div className="brand-row">
@@ -24,26 +59,73 @@ function Sidebar() {
       </div>
 
       <nav className="nav">
-        <div className="nav-label">Workspace</div>
-        {NAV.map((n) => (
-          <NavLink key={n.id} to={`/${n.id}`} className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
-            <Icon name={n.icon} size={17} className="ni-icon" />
-            {n.label}
-          </NavLink>
+        {NAV_GROUPS.map(({ group, items }) => (
+          <div key={group} className="nav-group">
+            <div className="nav-group-header">
+              <h3 className="nav-label">{group}</h3>
+            </div>
+            <div className="nav-group-items">
+              {items.map((n) => (
+                <NavLink
+                  key={n.id}
+                  to={`/${n.id}`}
+                  className={({ isActive }) =>
+                    'nav-item' + (isActive ? ' active' : '')
+                  }
+                  title={n.label}
+                >
+                  <Icon name={n.icon} size={17} className="ni-icon" />
+                  <span className="ni-label">{n.label}</span>
+                </NavLink>
+              ))}
+            </div>
+          </div>
         ))}
-        <div className="nav-label">Org</div>
-        <NavLink to="/admin" className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
-          <Icon name="cog" size={17} className="ni-icon" />Global admin
-        </NavLink>
-        <NavLink to="/health" className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
-          <Icon name="zap" size={17} className="ni-icon" />System health
-        </NavLink>
+
+        {/* Organization section */}
+        <div className="nav-group nav-group-org">
+          <div className="nav-group-header">
+            <h3 className="nav-label">Organization</h3>
+          </div>
+          <div className="nav-group-items">
+            <NavLink
+              to="/admin"
+              className={({ isActive }) =>
+                'nav-item' + (isActive ? ' active' : '')
+              }
+              title="Global Admin"
+            >
+              <Icon name="cog" size={17} className="ni-icon" />
+              <span className="ni-label">Global Admin</span>
+            </NavLink>
+            <NavLink
+              to="/health"
+              className={({ isActive }) =>
+                'nav-item' + (isActive ? ' active' : '')
+              }
+              title="System Health"
+            >
+              <Icon name="zap" size={17} className="ni-icon" />
+              <span className="ni-label">System Health</span>
+            </NavLink>
+          </div>
+        </div>
       </nav>
 
       <div className="sidebar-foot">
-        <button className="user-chip" onClick={() => { logout(); navigate('/login'); }} title="Sign out">
+        <button
+          className="user-chip"
+          onClick={() => {
+            logout();
+            navigate('/login');
+          }}
+          title="Sign out"
+        >
           <div className="user-av">{user ? initials(user.name) : '—'}</div>
-          <div className="user-meta"><b>{user?.name ?? 'Account'}</b><span>{user?.role ?? ''}</span></div>
+          <div className="user-meta">
+            <b>{user?.name ?? 'Account'}</b>
+            <span>{user?.role ?? ''}</span>
+          </div>
           <Icon name="arrowRight" size={15} style={{ color: 'var(--ink-3)' }} />
         </button>
       </div>
@@ -53,25 +135,42 @@ function Sidebar() {
 
 function Topbar() {
   const { client, theme, setTheme } = useApp();
-  const loc = useLocation();
-  const id = loc.pathname.slice(1) || 'generate';
-  const label = NAV.find((n) => n.id === id)?.label ?? ({ admin: 'Global admin', health: 'System health' } as Record<string, string>)[id] ?? 'Workspace';
+
   return (
     <header className="topbar">
-      <div className="crumbs">
-        <span>{client?.name ?? 'Poster Studio'}</span>
-        <Icon name="chevron" size={13} className="sep" />
-        <b>{label}</b>
+      <div className="topbar-left">
+        <span className="workspace-name" title={client?.name ?? 'Poster Studio'}>
+          {client?.name ?? 'Poster Studio'}
+        </span>
       </div>
       <div className="topbar-spacer" />
-      <button className="icon-btn" title="Help"><Icon name="help" size={18} /></button>
-      <button className="icon-btn" title="Notifications" style={{ position: 'relative' }}>
-        <Icon name="bell" size={18} />
-        <span style={{ position: 'absolute', top: 8, right: 8, width: 7, height: 7, borderRadius: '50%', background: 'var(--brand)', border: '2px solid var(--surface)' }} />
-      </button>
-      <button className="icon-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="Toggle theme">
-        <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
-      </button>
+      <div className="topbar-actions">
+        <button className="icon-btn" title="Help">
+          <Icon name="help" size={18} />
+        </button>
+        <button className="icon-btn" title="Notifications" style={{ position: 'relative' }}>
+          <Icon name="bell" size={18} />
+          <span
+            style={{
+              position: 'absolute',
+              top: 8,
+              right: 8,
+              width: 7,
+              height: 7,
+              borderRadius: '50%',
+              background: 'var(--brand-primary)',
+              border: '2px solid var(--background-surface)',
+            }}
+          />
+        </button>
+        <button
+          className="icon-btn"
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          title="Toggle theme"
+        >
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
+        </button>
+      </div>
     </header>
   );
 }

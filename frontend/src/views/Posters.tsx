@@ -1,9 +1,12 @@
 /* ===== Posters — generated poster sets (Sheet → Generate output). View,
    download, and send. Images render from the local cache. ===== */
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Page, PageHead, Toolbar, SearchBox, Segmented, StatusPill } from '../components/ui';
+import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
+import { EmptyState } from '../components/EmptyState';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
 import { Api, cacheUrl, posterDownloadUrl, setZipUrl, saveBlob, type PosterDTO } from '../lib/api';
@@ -19,6 +22,7 @@ function PosterImg({ poster }: { poster: PosterDTO }) {
 
 export default function PostersView() {
   const { client, toast } = useApp();
+  const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
   const [sel, setSel] = useState<Record<string, boolean>>({});
@@ -40,9 +44,16 @@ export default function PostersView() {
 
   return (
     <Page>
-      <PageHead title="Posters" sub="Generated from your sheet concepts" actions={
-        <button className="btn btn-ghost" onClick={() => sets.refetch()}><Icon name="refresh" size={16} />Refresh</button>
-      } />
+      <Breadcrumb />
+      <PageHeader
+        title="Posters"
+        description="Generated from your sheet concepts"
+        secondaryAction={{
+          label: 'Refresh',
+          icon: 'refresh',
+          onClick: () => sets.refetch(),
+        }}
+      />
 
       <Toolbar>
         <SearchBox value={q} onChange={setQ} placeholder="Search sets…" />
@@ -56,13 +67,45 @@ export default function PostersView() {
         </div>
       </Toolbar>
 
-      <AsyncBoundary state={sets} empty={(s) => s.length === 0} emptyLabel="No posters yet. Go to the Sheet tab and Generate a concept row.">
+      <AsyncBoundary state={sets}>
         {(allSets) => {
+          if (allSets.length === 0) {
+            return (
+              <EmptyState
+                icon="images"
+                title="No posters generated yet"
+                description="Create concepts in the Sheet tab, then generate posters from a template. Posters will appear here."
+                primaryAction={{
+                  label: 'Go to Generate',
+                  icon: 'sparkles',
+                  onClick: () => navigate('/generate'),
+                }}
+                secondaryAction={{
+                  label: 'View Guide',
+                  icon: 'help-circle',
+                  onClick: () => navigate('/'),
+                }}
+              />
+            );
+          }
+
           const filtered = allSets.filter((s) => {
             const c = campaignFromSet(s);
             return !q || c.headline.toLowerCase().includes(q.toLowerCase()) || s.id.toLowerCase().includes(q.toLowerCase());
           });
-          if (!filtered.length) return <Empty label="No sets match these filters." />;
+          if (!filtered.length) {
+            return (
+              <EmptyState
+                icon="search"
+                title="No posters match"
+                description="Try adjusting your search term or filters to find what you're looking for."
+                primaryAction={{
+                  label: 'Clear Filters',
+                  onClick: () => { setQ(''); setStatus('all'); },
+                }}
+              />
+            );
+          }
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
               {filtered.map((s) => {
@@ -111,7 +154,7 @@ export default function PostersView() {
                 );
               })}
             </div>
-          );
+            );
         }}
       </AsyncBoundary>
     </Page>

@@ -2,7 +2,9 @@ import { useState, useRef, useEffect } from 'react';
 import { Icon } from '../components/Icon';
 import { PosterArt } from '../components/PosterArt';
 import { Page, PageHead, Segmented, Toggle } from '../components/ui';
+import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
+import { EmptyState } from '../components/EmptyState';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
 import { Api, type TemplateDTO, type TemplateLayer } from '../lib/api';
@@ -53,13 +55,36 @@ export default function TemplatesView() {
 
   return (
     <Page>
-      <PageHead
+      <Breadcrumb />
+      <PageHeader
         title="Templates"
-        sub="Percentage-based layouts that redraw across every format"
-        actions={<button className="btn btn-primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />Create Template</button>}
+        description="Percentage-based layouts that redraw across every format"
+        action={{
+          label: 'Create Template',
+          icon: 'plus',
+          onClick: () => setCreating(true),
+        }}
       />
-      <AsyncBoundary state={templates} empty={(t) => t.length === 0} emptyLabel="No templates yet for this client.">
-        {(list) => (
+      <AsyncBoundary
+        state={templates}
+        empty={(t) => t.length === 0}
+      >
+        {(list) => {
+          if (list.length === 0) {
+            return (
+              <EmptyState
+                icon="layers"
+                title="No templates yet"
+                description="Create your first template to define the layout and structure for generating posters across multiple formats."
+                primaryAction={{
+                  label: 'Create Template',
+                  icon: 'plus',
+                  onClick: () => setCreating(true),
+                }}
+              />
+            );
+          }
+          return (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 'var(--gap)' }}>
             {list.map((t) => (
               <div key={t.id} className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 11 }}>
@@ -68,7 +93,7 @@ export default function TemplatesView() {
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15 }}>{t.name}</div>
-                  <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{t.layersJson?.length ?? 0} layers · {t.defaultFormats.length} default formats</div>
+                  <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{t.currentVersion?.layersJson?.length ?? 0} layers · {t.currentVersion?.defaultFormats?.length ?? 0} default formats</div>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button className="btn btn-primary btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setEditing(t)}><Icon name="layers" size={13} />Edit</button>
@@ -76,7 +101,8 @@ export default function TemplatesView() {
               </div>
             ))}
           </div>
-        )}
+          );
+        }}
       </AsyncBoundary>
     </Page>
   );
@@ -269,7 +295,7 @@ function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; on
 }
 
 function TemplateEditor({ clientId, template, onBack, toast }: { clientId: string; template: TemplateDTO; onBack: () => void; toast: (m: string) => void }) {
-  const [layers, setLayers] = useState<EditorLayer[]>(() => toEditor(template.layersJson ?? []));
+  const [layers, setLayers] = useState<EditorLayer[]>(() => toEditor(template.currentVersion?.layersJson ?? []));
   const [selId, setSelId] = useState<string>('');
   const [ratioIdx, setRatioIdx] = useState(0);
   const [safe, setSafe] = useState(true);
@@ -300,7 +326,7 @@ function TemplateEditor({ clientId, template, onBack, toast }: { clientId: strin
   const upd = (patch: Partial<EditorLayer>) => setLayers((ls) => ls.map((l) => l.id === selId ? { ...l, ...patch } : l));
 
   const save = async () => {
-    await Api.updateTemplate(clientId, template.id, { name, layers: toApi(layers), safeZone: template.safeZoneJson, defaultFormats: template.defaultFormats });
+    await Api.updateTemplate(clientId, template.id, { name, layers: toApi(layers), safeZone: template.currentVersion?.safeZoneJson ?? { top: 7, right: 7, bottom: 7, left: 7 }, defaultFormats: template.currentVersion?.defaultFormats ?? [] });
     toast('Template saved');
     onBack();
   };

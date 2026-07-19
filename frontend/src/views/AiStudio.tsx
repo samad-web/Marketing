@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { FormatGrid } from '../components/FormatGrid';
 import { Page, PageHead, Card } from '../components/ui';
+import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { Empty, Loading, ErrorState } from '../components/Async';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
@@ -117,9 +118,16 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
 
   return (
     <Page>
-      <PageHead title="AI Studio" sub={`Describe a poster — ${model} renders it, then it’s saved and schedulable`} actions={
-        <button className="btn btn-ghost" onClick={() => navigate('/posters')}><Icon name="images" size={16} />All posters</button>
-      } />
+      <Breadcrumb />
+      <PageHeader
+        title="AI Studio"
+        description={`Describe a poster -- ${model} renders it, then its saved and schedulable`}
+        secondaryAction={{
+          label: "All posters",
+          icon: "images",
+          onClick: () => navigate("/posters"),
+        }}
+      />
 
       {!aiReady && (
         <Card style={{ borderColor: 'color-mix(in oklab, var(--err) 35%, var(--line))' }}>

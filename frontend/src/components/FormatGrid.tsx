@@ -23,7 +23,7 @@ export function TemplatePicker({ templates, value, onChange }: {
               <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14, letterSpacing: '-.01em' }}>{t.name}</span>
               {sel && <span className="pill" style={{ background: 'var(--brand)', color: '#fff', height: 18, fontSize: 10 }}>Selected</span>}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 2 }}>{t.defaultFormats.length} default formats</div>
+            <div style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 2 }}>{t.currentVersion?.defaultFormats?.length ?? 0} default formats</div>
             <div style={{ position: 'absolute', top: 14, right: 14, width: 20, height: 20, borderRadius: '50%',
               border: `1.5px solid ${sel ? 'var(--brand)' : 'var(--line-2)'}`, background: sel ? 'var(--brand)' : 'transparent', display: 'grid', placeItems: 'center' }}>
               {sel && <Icon name="check" size={12} style={{ color: '#fff' }} sw={2.6} />}

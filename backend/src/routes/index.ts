@@ -77,6 +77,8 @@ c.post('/generate', generateLimiter, wrap(gen.generate));
 c.post('/generate/ai', generateLimiter, wrap(gen.aiGenerate));
 c.post('/generate/inspiration', generateLimiter, wrap(gen.inspirationGenerate));
 c.post('/generate/preview', generateLimiter, wrap(gen.preview));
+c.post('/generate/cancel', wrap(gen.cancelGeneration));
+c.post('/generate/retry-formats', wrap(gen.retryFailedFormats));
 c.get('/generate/progress', gen.progress);
 
 c.get('/recipients', wrap(misc.listRecipients));
@@ -117,3 +119,10 @@ c.get('/sheet/rows', wrap(assets.sheetRows));
 c.put('/sheet/rows', wrap(assets.updateSheet));
 
 c.get('/logs', wrap(misc.listLogs));
+
+/* ---- audit logs ---- */
+c.get('/audit-logs', wrap(misc.listAuditLogs));
+c.get('/audit-logs/entity', wrap(misc.getEntityAuditLog));
+c.get('/audit-logs/user', wrap(misc.getUserAuditLog));
+c.get('/audit-logs/summary', wrap(misc.getAuditSummary));
+c.get('/audit-logs/export', wrap(misc.exportAuditLog));

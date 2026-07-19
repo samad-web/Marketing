@@ -2,6 +2,7 @@ import axios from 'axios';
 import sharp from 'sharp';
 import { env } from '../config/env.js';
 import { logger } from '../lib/logger.js';
+import { concurrentLimiter } from '../lib/concurrent-limiter.js';
 
 /** gpt-image-1 only supports these output sizes — pick the closest by orientation. */
 function aiSizeFor(width: number, height: number): '1024x1024' | '1536x1024' | '1024x1536' {
@@ -131,7 +132,8 @@ async function editOpenAiWithRetry(
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      return await editOpenAi(prompt, refs, width, height);
+      // Acquire concurrent permit before calling OpenAI API
+      return await concurrentLimiter.run('openai', () => editOpenAi(prompt, refs, width, height));
     } catch (err) {
       lastErr = err as Error;
 
@@ -202,7 +204,8 @@ async function generateOpenAiWithRetry(
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      return await generateOpenAi(prompt, width, height);
+      // Acquire concurrent permit before calling OpenAI API
+      return await concurrentLimiter.run('openai', () => generateOpenAi(prompt, width, height));
     } catch (err) {
       lastErr = err as Error;
 

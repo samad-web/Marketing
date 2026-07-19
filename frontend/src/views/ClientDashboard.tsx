@@ -4,6 +4,7 @@
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Page, PageHead, Kpi, Card, StatusPill } from '../components/ui';
+import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
@@ -69,16 +70,20 @@ function Dashboard() {
 
   return (
     <Page>
-      <PageHead
+      <Breadcrumb />
+      <PageHeader
         title={client!.name}
-        sub={`Client dashboard · ${client!.timezone}`}
-        actions={
-          <>
-            <button className="btn btn-ghost" onClick={() => navigate('/admin')}><Icon name="arrowRight" size={16} style={{ transform: 'rotate(180deg)' }} />All clients</button>
-            <button className="btn btn-ghost" onClick={refreshAll}><Icon name="refresh" size={16} />Refresh</button>
-            <button className="btn btn-primary" onClick={() => navigate('/settings')}><Icon name="cog" size={16} />Settings</button>
-          </>
-        }
+        description={`Client dashboard · ${client!.timezone}`}
+        action={{
+          label: 'Settings',
+          icon: 'cog',
+          onClick: () => navigate('/settings'),
+        }}
+        secondaryAction={{
+          label: 'Refresh',
+          icon: 'refresh',
+          onClick: refreshAll,
+        }}
       />
 
       {/* KPIs */}

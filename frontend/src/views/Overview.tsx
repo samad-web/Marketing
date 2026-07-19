@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Page, PageHead, Kpi, Card, StatusPill } from '../components/ui';
+import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
+import { EmptyState } from '../components/EmptyState';
 import { NewClientModal } from '../components/NewClientModal';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
@@ -31,12 +33,21 @@ export default function OverviewView() {
 
   return (
     <Page>
-      <PageHead title="Dashboard" sub="Every client in one place — open one to plan, generate, and send" actions={
-        <>
-          <button className="btn btn-ghost" onClick={() => { stats.refetch(); overview.refetch(); schedule.refetch(); }}><Icon name="refresh" size={16} />Refresh</button>
-          {user?.role === 'Admin' && <button className="btn btn-primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />New client</button>}
-        </>
-      } />
+      <Breadcrumb />
+      <PageHeader
+        title="Dashboard"
+        description="Every client in one place — open one to plan, generate, and send"
+        action={user?.role === 'Admin' ? {
+          label: 'New client',
+          icon: 'plus',
+          onClick: () => setCreating(true),
+        } : undefined}
+        secondaryAction={{
+          label: 'Refresh',
+          icon: 'refresh',
+          onClick: () => { stats.refetch(); overview.refetch(); schedule.refetch(); },
+        }}
+      />
 
       {/* overall KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--gap)' }}>
@@ -48,7 +59,18 @@ export default function OverviewView() {
 
       {/* clients hub */}
       <Card title="Clients" sub="Posters are sent to each client's WhatsApp number">
-        {clients.length === 0 ? <Empty label="No clients yet. Use the “New client” button above." /> : (
+        {clients.length === 0 ? (
+          <EmptyState
+            icon="briefcase"
+            title="No clients yet"
+            description="Start by creating your first client. You will manage their content, scheduling, and WhatsApp sends from here."
+            primaryAction={{
+              label: 'Create Client',
+              icon: 'plus',
+              onClick: () => setCreating(true),
+            }}
+          />
+        ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
             {clients.map((cl) => (
               <div key={cl.id} className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, border: cl.id === client?.id ? '1.5px solid var(--brand)' : '1px solid var(--line)' }}>

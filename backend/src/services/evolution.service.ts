@@ -2,6 +2,7 @@ import axios from 'axios';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { Client } from '@prisma/client';
 import { env } from '../config/env.js';
+import { concurrentLimiter } from '../lib/concurrent-limiter.js';
 
 export interface EvolutionConfig {
   url: string;
@@ -69,7 +70,7 @@ export interface SendResult {
 }
 
 /** POST {url}/message/sendMedia/{instance}. */
-export async function sendMedia(cfg: EvolutionConfig, input: SendMediaInput): Promise<SendResult> {
+async function sendMediaInternal(cfg: EvolutionConfig, input: SendMediaInput): Promise<SendResult> {
   const started = Date.now();
   try {
     const res = await axios.post(
@@ -82,4 +83,9 @@ export async function sendMedia(cfg: EvolutionConfig, input: SendMediaInput): Pr
     const status = axios.isAxiosError(err) ? err.response?.status ?? 0 : 0;
     return { ok: false, status, latencyMs: Date.now() - started, error: String(err) };
   }
+}
+
+/** Send media with rate limiting (max 20 concurrent requests). */
+export async function sendMedia(cfg: EvolutionConfig, input: SendMediaInput): Promise<SendResult> {
+  return concurrentLimiter.run('evolution-api', () => sendMediaInternal(cfg, input));
 }

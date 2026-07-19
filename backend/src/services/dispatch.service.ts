@@ -5,6 +5,8 @@ import { resolveConfig, normalizeNumber, sendMedia, type EvolutionConfig, type S
 import { mediaUrlFor } from './asset.service.js';
 import * as cache from './cache.service.js';
 import * as drive from './drive.service.js';
+import { isDuplicate, markProcessed, removeKey, buildDispatchIdempotencyKey } from '../lib/idempotency-store.js';
+import { logAuditEvent } from './audit.service.js';
 
 const RETRY_DELAYS_MS = [5_000, 30_000, 120_000];
 
@@ -33,14 +35,22 @@ async function sendWithRetry(cfg: EvolutionConfig, input: SendMediaInput) {
 
 /**
  * Dispatch one scheduled Drive asset to the client's WhatsApp number.
+ * Idempotent: skips if already sent in this occurrence.
  */
-export async function dispatchAssetSchedule(scheduleId: string): Promise<void> {
+export async function dispatchAssetSchedule(scheduleId: string, occurrenceTs: number): Promise<void> {
   const sched = await assetScheduleRepo.byIdWithClient(scheduleId);
   if (!sched) throw new Error(`AssetSchedule ${scheduleId} not found`);
   const client = sched.client;
   const asset = sched.asset;
   const cfg = resolveConfig(client);
   const mediaUrl = mediaUrlFor(asset);
+
+  // Idempotency check: asset + client + occurrence
+  const idempotencyKey = buildDispatchIdempotencyKey(asset.id, client.id, occurrenceTs);
+  if (await isDuplicate(idempotencyKey)) {
+    logger.info('Duplicate send skipped (asset already sent in this occurrence)', { scheduleId, assetId: asset.id });
+    return;
+  }
 
   await assetScheduleRepo.updateStatus(sched.id, 'queued');
   const number = client.phone ? normalizeNumber(client.phone, 'IN') : null;
@@ -49,16 +59,28 @@ export async function dispatchAssetSchedule(scheduleId: string): Promise<void> {
       client: { connect: { id: client.id } },
       phone: client.phone ?? '',
       format: asset.fileName,
-      status: 'skipped',
+      status: 'failed' as const,
       error: 'client has no valid phone number',
     });
     await assetScheduleRepo.updateStatus(sched.id, 'skipped');
+    logger.info('Asset send skipped (no valid phone)', { scheduleId });
     return;
   }
 
   const { sent, attempts, latency, lastError } = await sendWithRetry(cfg, {
     number, mediaUrl, caption: sched.caption ?? '', fileName: asset.fileName,
   });
+
+  if (sent) {
+    // Mark as processed on success
+    await markProcessed(idempotencyKey, JSON.stringify({ sentAt: new Date().toISOString(), attempts }));
+    logger.info('Asset dispatch complete (sent)', { scheduleId, attempts });
+  } else {
+    // Remove key on failure to allow retry
+    await removeKey(idempotencyKey);
+    logger.warn('Asset dispatch failed (key cleared for retry)', { scheduleId, error: lastError });
+  }
+
   await sendLogRepo.create({
     client: { connect: { id: client.id } },
     phone: client.phone ?? '',
@@ -69,7 +91,6 @@ export async function dispatchAssetSchedule(scheduleId: string): Promise<void> {
     error: sent ? null : lastError ?? 'send failed',
   });
   await assetScheduleRepo.updateStatus(sched.id, sent ? 'sent' : 'failed');
-  logger.info('asset dispatch complete', { scheduleId, sent });
 }
 
 /** Pick the WhatsApp-designated poster from a set. */
@@ -84,9 +105,9 @@ function pickWaPoster(posters: { id: string; formatId: string }[], waFormatId?: 
 /**
  * Dispatch one poster set to all resolved recipients via Evolution. Throttled,
  * retried with exponential backoff, and every attempt is logged to SendLog.
- * Idempotent at the queue layer (job id = setId + occurrence timestamp).
+ * Idempotent: skips if already sent in this occurrence.
  */
-export async function dispatchSet(posterSetId: string): Promise<void> {
+export async function dispatchSet(posterSetId: string, occurrenceTs: number): Promise<void> {
   const set = await posterSetRepo.byIdWithClient(posterSetId);
   if (!set) throw new Error(`PosterSet ${posterSetId} not found`);
   const client = set.client;
@@ -100,6 +121,23 @@ export async function dispatchSet(posterSetId: string): Promise<void> {
   }
   const poster = await posterRepo.byId(wa.id);
   if (!poster) return;
+
+  // Idempotency check: poster + client + occurrence
+  const idempotencyKey = buildDispatchIdempotencyKey(poster.id, client.id, occurrenceTs);
+  if (await isDuplicate(idempotencyKey)) {
+    logger.info('Duplicate send skipped (poster already sent in this occurrence)', { posterSetId, posterId: poster.id });
+    await logAuditEvent({
+      clientId: client.id,
+      eventType: 'DISPATCH_SKIPPED',
+      action: 'skip',
+      description: 'Duplicate dispatch skipped (already sent in this occurrence)',
+      entityType: 'posterSet',
+      entityId: set.id,
+      relatedEntityId: poster.id,
+      severity: 'info',
+    }).catch(() => {});
+    return;
+  }
 
   // ensure we have the image bytes (cache, else re-download from Drive)
   let cached = await cache.get(client.id, poster.id);
@@ -141,26 +179,72 @@ export async function dispatchSet(posterSetId: string): Promise<void> {
       set: { connect: { id: set.id } },
       phone: client.phone ?? '',
       format: poster.fileName,
-      status: 'skipped',
+      status: 'failed' as const,
       error: 'client has no valid phone number',
     });
     await posterSetRepo.updateStatus(set.id, 'skipped');
+    await logAuditEvent({
+      clientId: client.id,
+      eventType: 'DISPATCH_SKIPPED',
+      action: 'skip',
+      description: 'Dispatch skipped: client has no valid phone number',
+      entityType: 'posterSet',
+      entityId: set.id,
+      relatedEntityId: poster.id,
+      severity: 'warning',
+    }).catch(() => {});
+    logger.info('Poster send skipped (no valid phone)', { posterSetId });
     return;
   }
 
   const { sent, attempts, latency, lastError } = await sendWithRetry(cfg, {
     number, mediaUrl, caption: set.caption ?? '', fileName: sendFileName, mediatype, mimetype,
   });
+
+  if (sent) {
+    // Mark as processed on success
+    await markProcessed(idempotencyKey, JSON.stringify({ sentAt: new Date().toISOString(), attempts }));
+    logger.info('Poster dispatch complete (sent)', { posterSetId, posterId: poster.id, attempts });
+    await logAuditEvent({
+      clientId: client.id,
+      eventType: 'DISPATCH_SENT',
+      action: 'send',
+      description: `Poster sent to ${number} (${attempts} attempt${attempts > 1 ? 's' : ''}, ${latency}ms)`,
+      entityType: 'posterSet',
+      entityId: set.id,
+      relatedEntityId: poster.id,
+      severity: 'info',
+      success: true,
+      details: { attempts, latencyMs: latency, number },
+    }).catch(() => {});
+  } else {
+    // Remove key on failure to allow retry
+    await removeKey(idempotencyKey);
+    logger.warn('Poster dispatch failed (key cleared for retry)', { posterSetId, posterId: poster.id, error: lastError });
+    await logAuditEvent({
+      clientId: client.id,
+      eventType: 'DISPATCH_FAILED',
+      action: 'send',
+      description: `Poster send failed after ${attempts} attempt${attempts > 1 ? 's' : ''}`,
+      entityType: 'posterSet',
+      entityId: set.id,
+      relatedEntityId: poster.id,
+      severity: 'error',
+      success: false,
+      errorMessage: lastError,
+      details: { attempts, number },
+    }).catch(() => {});
+  }
+
   await sendLogRepo.create({
     client: { connect: { id: client.id } },
     set: { connect: { id: set.id } },
     phone: client.phone ?? '',
     format: poster.fileName,
-    status: sent ? 'sent' : 'failed',
+    status: (sent ? 'sent' : 'failed') as 'sent' | 'failed',
     attempts,
     latencyMs: sent ? latency : null,
     error: sent ? null : lastError ?? 'send failed',
   });
   await posterSetRepo.updateStatus(set.id, sent ? 'sent' : 'failed');
-  logger.info('dispatch complete', { posterSetId, sent });
 }

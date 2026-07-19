@@ -4,6 +4,7 @@ import type { Client } from '@prisma/client';
 import { authForClient, serviceAccountAuth } from './google.service.js';
 import { env } from '../config/env.js';
 import { logger } from '../lib/logger.js';
+import { concurrentLimiter } from '../lib/concurrent-limiter.js';
 
 export interface DriveUploadResult {
   fileId: string;
@@ -39,12 +40,17 @@ export async function ensureSubFolder(client: Client, parentId: string, name: st
   // escape single quotes so a slug like "ben's-sale" can't break the query
   const safeName = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const q = `'${parentId}' in parents and name = '${safeName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-  const found = await drive.files.list({ q, fields: 'files(id)' });
+  // Rate limit: max 10 concurrent Google Drive API calls
+  const found = await concurrentLimiter.run('google-drive', () =>
+    drive.files.list({ q, fields: 'files(id)' })
+  );
   if (found.data.files?.length) return found.data.files[0].id!;
-  const res = await drive.files.create({
-    requestBody: { name, mimeType: 'application/vnd.google-apps.folder', parents: [parentId] },
-    fields: 'id',
-  });
+  const res = await concurrentLimiter.run('google-drive', () =>
+    drive.files.create({
+      requestBody: { name, mimeType: 'application/vnd.google-apps.folder', parents: [parentId] },
+      fields: 'id',
+    })
+  );
   return res.data.id!;
 }
 
@@ -60,13 +66,19 @@ export async function generatedFolderPath(client: Client, year: string, month: s
 /** Upload a PNG and make it link-viewable so Evolution can fetch the media. */
 export async function uploadPng(client: Client, folderId: string, fileName: string, buffer: Buffer): Promise<DriveUploadResult> {
   const drive = driveFor(client);
-  const res = await drive.files.create({
-    requestBody: { name: fileName, parents: [folderId] },
-    media: { mimeType: 'image/png', body: Readable.from(buffer) },
-    fields: 'id, webViewLink, webContentLink',
-  });
+  // Rate limit: max 10 concurrent Google Drive API calls
+  const res = await concurrentLimiter.run('google-drive', () =>
+    drive.files.create({
+      requestBody: { name: fileName, parents: [folderId] },
+      media: { mimeType: 'image/png', body: Readable.from(buffer) },
+      fields: 'id, webViewLink, webContentLink',
+    })
+  );
   const fileId = res.data.id!;
-  await drive.permissions.create({ fileId, requestBody: { role: 'reader', type: 'anyone' } });
+  // Rate limit: max 10 concurrent Google Drive API calls
+  await concurrentLimiter.run('google-drive', () =>
+    drive.permissions.create({ fileId, requestBody: { role: 'reader', type: 'anyone' } })
+  );
   return {
     fileId,
     webViewLink: res.data.webViewLink ?? `https://drive.google.com/file/d/${fileId}/view`,
@@ -77,14 +89,20 @@ export async function uploadPng(client: Client, folderId: string, fileName: stri
 /** Download a file's bytes (used on cache miss). */
 export async function downloadFile(client: Client, fileId: string): Promise<Buffer> {
   const drive = driveFor(client);
-  const res = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'arraybuffer' });
+  // Rate limit: max 10 concurrent Google Drive API calls
+  const res = await concurrentLimiter.run('google-drive', () =>
+    drive.files.get({ fileId, alt: 'media' }, { responseType: 'arraybuffer' })
+  );
   return Buffer.from(res.data as ArrayBuffer);
 }
 
 /** Remove a set's Drive folder when the poster set is deleted. */
 export async function deleteFolder(client: Client, folderId: string): Promise<void> {
   const drive = driveFor(client);
-  await drive.files.delete({ fileId: folderId });
+  // Rate limit: max 10 concurrent Google Drive API calls
+  await concurrentLimiter.run('google-drive', () =>
+    drive.files.delete({ fileId: folderId })
+  );
 }
 
 /** Ensure the client's "Posters" subfolder — where finished images live

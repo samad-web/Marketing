@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { TemplatePicker, FormatGrid } from '../components/FormatGrid';
 import { AsyncBoundary, Empty, Loading, ErrorState } from '../components/Async';
+import { EmptyState } from '../components/EmptyState';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
 import { Api, subscribeProgress, type PreviewItem, type Frequency, type SocialFormatDTO, type TemplateDTO } from '../lib/api';
@@ -45,7 +46,20 @@ export default function GenerateView() {
   if (templates.loading || formats.loading) return <Loading />;
   if (templates.error) return <ErrorState message={templates.error} onRetry={templates.refetch} />;
   if (formats.error) return <ErrorState message={formats.error} onRetry={formats.refetch} />;
-  if (!templates.data?.length) return <Empty label="No templates yet. Create one in the Templates tab first." />;
+  if (!templates.data?.length) {
+    return (
+      <EmptyState
+        icon="layout"
+        title="No templates available"
+        description="Create a template first with your poster layout and layers. Templates define how your content will be rendered across different formats."
+        primaryAction={{
+          label: 'Create Template',
+          icon: 'plus',
+          onClick: () => navigate('/templates'),
+        }}
+      />
+    );
+  }
 
   return <GenerateInner clientId={client.id} templates={templates.data} formats={formats.data ?? []} toast={toast} navigate={navigate} />;
 }
@@ -55,7 +69,7 @@ function GenerateInner({ clientId, templates, formats, toast, navigate }: {
 }) {
   const fmtById = Object.fromEntries(formats.map((f) => [f.id, f]));
   const firstTemplate = templates[0];
-  const defaultSel = (firstTemplate.defaultFormats?.length ? firstTemplate.defaultFormats : formats.filter((f) => f.isDefault).map((f) => f.id))
+  const defaultSel = (firstTemplate.currentVersion?.defaultFormats?.length ? firstTemplate.currentVersion.defaultFormats : formats.filter((f) => f.isDefault).map((f) => f.id))
     .filter((id) => fmtById[id]);
 
   const [templateId, setTemplateId] = useState(firstTemplate.id);

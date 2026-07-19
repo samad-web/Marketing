@@ -36,6 +36,7 @@ enum SetStatus {
   sent
   failed
   skipped
+  partial
 }
 
 enum PosterStatus {
@@ -49,6 +50,42 @@ enum PosterStatus {
 enum SendStatus {
   sent
   failed
+  queued
+  skipped
+}
+
+enum AuditEventType {
+  TEMPLATE_CREATED
+  TEMPLATE_UPDATED
+  TEMPLATE_VERSION_CREATED
+  TEMPLATE_VERSION_RESTORED
+  GENERATION_STARTED
+  GENERATION_COMPLETED
+  GENERATION_FAILED
+  GENERATION_CANCELLED
+  GENERATION_PAUSED
+  FORMAT_RETRY_STARTED
+  FORMAT_RETRY_COMPLETED
+  FORMAT_RENDER_FAILED
+  DISPATCH_SENT
+  DISPATCH_FAILED
+  DISPATCH_SKIPPED
+  SCHEDULE_UPDATED
+  SCHEDULE_FIRED
+  CLIENT_CREATED
+  CLIENT_UPDATED
+  CLIENT_OAUTH_CONNECTED
+  SHEET_SYNCED
+  SYNC_FAILED
+  SYSTEM_EVENT
+  USER_ACTION
+}
+
+enum AuditSeverity {
+  info
+  warning
+  error
+  critical
   queued
   skipped
 }
@@ -107,6 +144,9 @@ model Client {
   syncLogs          SyncLog[]
   driveAssets       DriveAsset[]
   assetSchedules    AssetSchedule[]
+  generationSessions GenerationSession[]
+  aiUsage           AiUsage[]
+  auditEvents       AuditEvent[]
   // The inspiration fields (industries) this client draws poster references from.
   inspirationCategories InspirationCategory[] @relation("ClientInspirationCategories")
 
@@ -212,58 +252,139 @@ model SocialFormat {
 }
 
 model PosterTemplate {
-  id            String   @id @default(cuid())
-  clientId      String
-  client        Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  name          String
-  baseFilePath  String?
-  baseWidth     Int      @default(1080)
-  baseHeight    Int      @default(1080)
+  id               String   @id @default(cuid())
+  clientId         String
+  client           Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name             String
+  currentVersionId String? @unique
+  currentVersion   PosterTemplateVersion? @relation("current", fields: [currentVersionId], references: [id])
 
-  // { top, right, bottom, left } padding (%) the engine must respect
-  safeZoneJson  Json
-  // array of TemplateLayer (see shared/index.ts)
-  layersJson    Json
-  // SocialFormat ids selected by default in the UI
-  defaultFormats String[]
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
 
-  createdAt     DateTime @default(now())
+  versions         PosterTemplateVersion[] @relation("versions")
+  posterSets       PosterSet[]
 
-  posterSets    PosterSet[]
-
+  @@unique([clientId, name])
   @@index([clientId])
 }
 
+model PosterTemplateVersion {
+  id                String   @id @default(cuid())
+  templateId        String
+  template          PosterTemplate @relation("versions", fields: [templateId], references: [id], onDelete: Cascade)
+  versionNumber     Int
+  description       String?
+
+  // Immutable template configuration
+  baseFilePath      String?
+  baseWidth         Int      @default(1080)
+  baseHeight        Int      @default(1080)
+  safeZoneJson      Json
+  layersJson        Json
+  defaultFormats    String[]
+
+  // Audit info
+  createdBy         String?
+  createdAt         DateTime @default(now())
+
+  // Link back to Template.currentVersionId for queries
+  currentForTemplate PosterTemplate? @relation("current")
+
+  // PosterSets that were generated using this version
+  posterSets        PosterSet[]
+
+  @@unique([templateId, versionNumber])
+  @@index([templateId, versionNumber])
+  @@index([templateId])
+}
+
+model TemplateVersionAudit {
+  id               String   @id @default(cuid())
+  templateId       String
+  previousVersion  Int?
+  newVersion       Int
+  reason           String?
+  userId           String?
+  createdAt        DateTime @default(now())
+
+  @@index([templateId])
+  @@index([createdAt])
+}
+
+model AuditEvent {
+  id               String         @id @default(cuid())
+  clientId         String
+  client           Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  eventType        AuditEventType
+  severity         AuditSeverity  @default(info)
+
+  // Entity references (context for the event)
+  entityType       String?  // 'template', 'posterSet', 'poster', 'schedule', 'dispatch', etc.
+  entityId         String?  // ID of the affected entity
+  relatedEntityId  String?  // Secondary entity (e.g., formatId for format retry)
+
+  // Event details
+  action           String   // 'create', 'update', 'delete', 'send', 'retry', etc.
+  description      String   // Human-readable description
+  details          Json?    // Arbitrary JSON: before/after diffs, parameters, etc.
+
+  // Change tracking
+  previousValue    String?  // JSON string of old value
+  newValue         String?  // JSON string of new value
+
+  // Who and when
+  userId           String?
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime @default(now())
+
+  // Status
+  success          Boolean  @default(true)
+  errorMessage     String?
+
+  @@index([clientId, createdAt])
+  @@index([entityType, entityId])
+  @@index([eventType])
+  @@index([createdAt])
+  @@index([userId])
+}
+
 model PosterSet {
-  id             String     @id @default(cuid())
-  clientId       String
-  client         Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  templateId     String
-  template       PosterTemplate @relation(fields: [templateId], references: [id])
+  id                  String     @id @default(cuid())
+  clientId            String
+  client              Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  templateId          String
+  template            PosterTemplate @relation(fields: [templateId], references: [id])
+  templateVersionId   String?
+  templateVersion     PosterTemplateVersion? @relation(fields: [templateVersionId], references: [id])
 
   // hash of the source sheet row — used for diffing / idempotency
-  sourceRowHash  String
-  caption        String?
+  sourceRowHash       String
+  caption             String?
   // raw row + merge variables
-  dataJson       Json
+  dataJson            Json
   // recipient group filter for dispatch (from the sheet's recipient_group column)
-  recipientGroup String?
-  scheduledFor   DateTime?
+  recipientGroup      String?
+  scheduledFor        DateTime?
   // next occurrence the scheduler should fire; advanced after each fire, null when exhausted
-  nextFireAt     DateTime?
-  frequency      Frequency  @default(once)
-  recurrenceRule String?
-  status         SetStatus  @default(pending)
+  nextFireAt          DateTime?
+  frequency           Frequency  @default(once)
+  recurrenceRule      String?
+  status              SetStatus  @default(pending)
   // JSON array of {formatId, error} — tracks render failures per format
-  renderErrors   String?
-  createdAt      DateTime   @default(now())
+  renderErrors        String?
+  createdAt           DateTime   @default(now())
 
-  posters        Poster[]
-  sendLogs       SendLog[]
+  posters             Poster[]
+  sendLogs            SendLog[]
+  aiUsage             AiUsage[]
 
   @@unique([clientId, sourceRowHash])
   @@index([clientId, status])
   @@index([nextFireAt])
+  @@index([templateVersionId])
 }
 
 model Poster {
@@ -349,6 +470,61 @@ model SyncLog {
   createdAt DateTime   @default(now())
 
   @@index([clientId, createdAt])
+}
+
+// Generation session tracking for resumable generation
+model GenerationSession {
+  id                String   @id @default(cuid())
+  clientId          String
+  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  // Job metadata
+  jobId             String   @unique  // BullMQ job ID for idempotency
+  templateId        String
+  formatIds         String[] // JSON array of format IDs
+  mode              String   @default("template")  // template | ai
+  prompt            String?  // for AI mode
+
+  // Progress tracking
+  totalRows         Int      // total rows to process
+  currentRowIndex   Int      @default(0)  // 0-indexed
+  completedSets     Int      @default(0)
+  completedPosters  Int      @default(0)
+
+  // Status
+  status            String   @default("in_progress")  // in_progress | completed | cancelled | failed
+  error             String?  // error message if status = failed
+
+  // Timestamps
+  startedAt         DateTime @default(now())
+  completedAt       DateTime?
+
+  @@unique([clientId, jobId])
+  @@index([clientId, status])
+  @@index([status])
+}
+
+// AI generation usage tracking for billing
+model AiUsage {
+  id                String   @id @default(cuid())
+  clientId          String
+  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  posterSetId       String?
+  set               PosterSet? @relation(fields: [posterSetId], references: [id], onDelete: SetNull)
+
+  // Generation details
+  prompt            String
+  model             String   // e.g., 'gpt-image-1', 'dall-e-3'
+  imageCount        Int      @default(1)  // number of images generated
+  // Billing
+  creditsUsed       Decimal  @default(0)  // credits deducted from account
+  estimatedCostUSD  Decimal  @default(0)  // estimated cost in USD
+  status            String   @default("pending")  // pending | success | failed
+  error             String?  // error message if status = failed
+  createdAt         DateTime @default(now())
+
+  @@index([clientId, createdAt])
+  @@index([status])
 }
 
 model User {

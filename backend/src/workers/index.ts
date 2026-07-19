@@ -1,6 +1,6 @@
 import { Worker } from 'bullmq';
 import { conn, QUEUE_NAMES, type GenerateJobData, type DispatchJobData } from '../lib/queue.js';
-import { runGeneration } from '../services/generate.service.js';
+import { runGeneration, retryFailedFormats } from '../services/generate.service.js';
 import { dispatchSet, dispatchAssetSchedule } from '../services/dispatch.service.js';
 import { progressBus } from '../lib/events.js';
 import { logger } from '../lib/logger.js';
@@ -18,6 +18,7 @@ const generateWorker = new Worker<GenerateJobData>(
     logger.info('generate job start', { id: job.id, clientId: job.data.clientId });
     try {
       return await runGeneration({
+        jobId: job.id,
         clientId: job.data.clientId,
         templateId: job.data.templateId,
         formatIds: job.data.formatIds,
@@ -36,17 +37,48 @@ const generateWorker = new Worker<GenerateJobData>(
   { connection: conn, concurrency: 2 },
 );
 
+// Retry failed formats worker
+interface RetryFormatsJobData {
+  posterSetId: string;
+  clientId: string;
+  templateId: string;
+  formatIds: string[];
+  mode?: 'template' | 'ai';
+  prompt?: string;
+}
+
+const retryFormatsWorker = new Worker<RetryFormatsJobData>(
+  'retry-formats',
+  async (job) => {
+    logger.info('retry formats job start', { id: job.id, posterSetId: job.data.posterSetId });
+    try {
+      return await retryFailedFormats({
+        posterSetId: job.data.posterSetId,
+        clientId: job.data.clientId,
+        templateId: job.data.templateId,
+        formatIds: job.data.formatIds,
+        mode: job.data.mode as 'template' | 'ai' | undefined,
+        prompt: job.data.prompt,
+      });
+    } catch (err) {
+      progressBus.publish(job.data.clientId, { type: 'error', message: String(err) });
+      throw err;
+    }
+  },
+  { connection: conn, concurrency: 2 },
+);
+
 const dispatchWorker = new Worker<DispatchJobData>(
   QUEUE_NAMES.dispatch,
   async (job) => {
     logger.info('dispatch job start', { id: job.id, data: job.data });
-    if (job.data.assetScheduleId) await dispatchAssetSchedule(job.data.assetScheduleId);
-    else if (job.data.posterSetId) await dispatchSet(job.data.posterSetId);
+    if (job.data.assetScheduleId) await dispatchAssetSchedule(job.data.assetScheduleId, job.data.occurrenceTs);
+    else if (job.data.posterSetId) await dispatchSet(job.data.posterSetId, job.data.occurrenceTs);
   },
   { connection: conn, concurrency: 4 },
 );
 
-for (const w of [generateWorker, dispatchWorker]) {
+for (const w of [generateWorker, dispatchWorker, retryFormatsWorker]) {
   w.on('failed', (job, err) => logger.error('job failed', { id: job?.id, err: String(err) }));
   w.on('completed', (job) => logger.info('job completed', { id: job.id }));
 }
@@ -56,7 +88,7 @@ export async function startWorkers() {
 }
 
 export async function stopWorkers() {
-  await Promise.allSettled([generateWorker.close(), dispatchWorker.close()]);
+  await Promise.allSettled([generateWorker.close(), dispatchWorker.close(), retryFormatsWorker.close()]);
 }
 
 // allow running standalone: `tsx src/workers/index.ts`

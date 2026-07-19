@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Page, PageHead, Card, Toolbar, SearchBox, Segmented, StatusPill, thS, tdS } from '../components/ui';
+import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
@@ -39,7 +40,7 @@ function GenerateRowModal({ entry, clientId, onClose, onDone }: {
   useEffect(() => {
     if (!sel.length && formats.data?.length) {
       const t = templates.data?.find((x) => x.id === templateId);
-      const def = (t?.defaultFormats?.length ? t.defaultFormats : formats.data.filter((f) => f.isDefault).map((f) => f.id))
+      const def = (t?.currentVersion?.defaultFormats?.length ? t.currentVersion.defaultFormats : formats.data.filter((f) => f.isDefault).map((f) => f.id))
         .filter((id) => formats.data!.some((f) => f.id === id));
       setSel(def.length ? def : formats.data.slice(0, 1).map((f) => f.id));
     }
@@ -282,20 +283,32 @@ export function SheetView() {
 
   return (
     <Page>
-      <PageHead title="Google Sheet" sub="Your poster concepts — edit here or in Google Sheets" actions={
-        editing ? (
-          <>
-            <button className="btn btn-ghost" disabled={saving} onClick={() => setGrid(null)}>Cancel</button>
-            <button className="btn btn-primary" disabled={saving} onClick={save}><Icon name="check" size={16} />{saving ? 'Saving…' : 'Save to Sheet'}</button>
-          </>
-        ) : (
-          <>
-            {sheetUrl && <a className="btn btn-ghost" href={sheetUrl} target="_blank" rel="noreferrer"><Icon name="link" size={16} />Open sheet</a>}
-            <button className="btn btn-ghost" onClick={() => sheet.refetch()}><Icon name="refresh" size={16} />Reload</button>
-            <button className="btn btn-primary" disabled={!effSheetId} onClick={startEdit}><Icon name="copy" size={16} />Edit sheet</button>
-          </>
-        )
-      } />
+      <Breadcrumb />
+      <PageHeader
+        title="Google Sheet"
+        description="Your poster concepts — edit here or in Google Sheets"
+        action={
+          editing ? {
+            label: saving ? 'Saving…' : 'Save to Sheet',
+            icon: 'check',
+            onClick: save,
+          } : {
+            label: 'Edit sheet',
+            icon: 'copy',
+            onClick: startEdit,
+          }
+        }
+        secondaryAction={
+          editing ? {
+            label: 'Cancel',
+            onClick: () => setGrid(null),
+          } : {
+            label: 'Reload',
+            icon: 'refresh',
+            onClick: () => sheet.refetch(),
+          }
+        }
+      />
 
       <Card>
         <div style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
@@ -421,7 +434,15 @@ export function SettingsView() {
 
   return (
     <Page>
-      <PageHead title="Settings" sub={client.name} actions={<button className="btn btn-primary" onClick={save}><Icon name="check" size={16} />Save changes</button>} />
+      <PageHeader
+        title="Settings"
+        description={client.name}
+        action={{
+          label: 'Save changes',
+          icon: 'check',
+          onClick: save,
+        }}
+      />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--gap)', alignItems: 'start' }}>
         <Card title="Client details">
           {fld('Client name', 'name')}
@@ -482,7 +503,15 @@ export function LogsView() {
 
   return (
     <Page>
-      <PageHead title="Logs" sub="Every Evolution dispatch attempt" actions={<button className="btn btn-ghost" onClick={() => logs.refetch()}><Icon name="refresh" size={16} />Refresh</button>} />
+      <PageHeader
+        title="Logs"
+        description="Every Evolution dispatch attempt"
+        secondaryAction={{
+          label: 'Refresh',
+          icon: 'refresh',
+          onClick: () => logs.refetch(),
+        }}
+      />
       <Toolbar>
         <SearchBox value={q} onChange={setQ} placeholder="Search recipient or format…" />
         <Segmented value={status} onChange={setStatus} options={['all', 'sent', 'queued', 'failed', 'skipped']} />
