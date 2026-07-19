@@ -2,19 +2,21 @@ import type { ReactNode } from 'react';
 import type { AsyncState } from '../lib/useAsync';
 import { Icon } from './Icon';
 
-/** Renders loading / error / empty states for an async resource, else children. */
-export function AsyncBoundary<T>({
-  state, children, empty, emptyLabel = 'Nothing here yet.',
-}: {
+interface AsyncBoundaryProps<T> {
   state: AsyncState<T>;
   children: (data: T) => ReactNode;
-  /** treat a value as empty (e.g. zero-length array) */
   empty?: (data: T) => boolean;
   emptyLabel?: string;
-}) {
-  if (state.loading && state.data === undefined) return <Loading />;
+  skeleton?: ReactNode;
+}
+
+/** Renders loading / error / empty states for an async resource, else children. */
+export function AsyncBoundary<T>({
+  state, children, empty, emptyLabel = 'Nothing here yet.', skeleton,
+}: AsyncBoundaryProps<T>) {
+  if (state.loading && state.data === undefined) return skeleton ? <>{skeleton}</> : <Loading />;
   if (state.error) return <ErrorState message={state.error} onRetry={state.refetch} />;
-  if (state.data === undefined) return <Loading />;
+  if (state.data === undefined) return skeleton ? <>{skeleton}</> : <Loading />;
   if (empty && empty(state.data)) return <Empty label={emptyLabel} />;
   return <>{children(state.data)}</>;
 }

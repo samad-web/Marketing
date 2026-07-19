@@ -6,6 +6,7 @@ import { Page, PageHead, Card, StatusPill } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
 import { EmptyState } from '../components/EmptyState';
+import { SkeletonText } from '../components/Skeleton';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
 import { Api, type PosterSetDTO, type Frequency } from '../lib/api';
@@ -97,6 +98,7 @@ export default function ScheduleView() {
         <AsyncBoundary
           state={schedule}
           empty={(s) => s.upcoming.length === 0}
+          skeleton={<SkeletonText count={4} />}
         >
           {(s) => {
             if (s.upcoming.length === 0) {

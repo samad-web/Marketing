@@ -6,6 +6,7 @@ import { Page, PageHead, Kpi, Card, StatusPill } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
 import { EmptyState } from '../components/EmptyState';
+import { SkeletonText } from '../components/Skeleton';
 import { NewClientModal } from '../components/NewClientModal';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
@@ -52,9 +53,15 @@ export default function OverviewView() {
       {/* overall KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--gap)' }}>
         <Kpi label="Clients" value={clients.length} accent="#1D4ED8" />
-        <AsyncBoundary state={overview}>{(o) => <Kpi label={`${client?.name ?? 'Client'} · poster sets`} value={o.setCount} />}</AsyncBoundary>
-        <AsyncBoundary state={stats}>{(s) => <Kpi label="Generating" value={qsum(s.queue?.generate)} accent="var(--queued)" />}</AsyncBoundary>
-        <AsyncBoundary state={stats}>{(s) => <Kpi label="Sending queue" value={qsum(s.queue?.dispatch)} accent="var(--brand)" />}</AsyncBoundary>
+        <AsyncBoundary state={overview} skeleton={<div style={{ background: 'var(--background-secondary)', borderRadius: 'var(--radius-md)', height: 80 }} />}>
+          {(o) => <Kpi label={`${client?.name ?? 'Client'} · poster sets`} value={o.setCount} />}
+        </AsyncBoundary>
+        <AsyncBoundary state={stats} skeleton={<div style={{ background: 'var(--background-secondary)', borderRadius: 'var(--radius-md)', height: 80 }} />}>
+          {(s) => <Kpi label="Generating" value={qsum(s.queue?.generate)} accent="var(--queued)" />}
+        </AsyncBoundary>
+        <AsyncBoundary state={stats} skeleton={<div style={{ background: 'var(--background-secondary)', borderRadius: 'var(--radius-md)', height: 80 }} />}>
+          {(s) => <Kpi label="Sending queue" value={qsum(s.queue?.dispatch)} accent="var(--brand)" />}
+        </AsyncBoundary>
       </div>
 
       {/* clients hub */}
@@ -101,7 +108,12 @@ export default function OverviewView() {
       {/* selected client's upcoming sends */}
       {client && (
         <Card title={`Upcoming sends · ${client.name}`} sub="Scheduled posters → this client's WhatsApp" right={<button className="btn btn-ghost btn-sm" onClick={() => navigate('/schedule')}>Schedule<Icon name="arrowRight" size={14} /></button>}>
-          <AsyncBoundary state={schedule} empty={(s) => s.upcoming.length === 0} emptyLabel="No upcoming sends. Generate a sheet concept that has a date.">
+          <AsyncBoundary
+            state={schedule}
+            empty={(s) => s.upcoming.length === 0}
+            emptyLabel="No upcoming sends. Generate a sheet concept that has a date."
+            skeleton={<SkeletonText count={3} />}
+          >
             {(s) => (
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {s.upcoming.map((u: PosterSetDTO, i: number) => {

@@ -5,6 +5,7 @@ import { Page, PageHead, Segmented, Toggle } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
 import { EmptyState } from '../components/EmptyState';
+import { SkeletonCard } from '../components/Skeleton';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
 import { Api, type TemplateDTO, type TemplateLayer } from '../lib/api';
@@ -68,6 +69,7 @@ export default function TemplatesView() {
       <AsyncBoundary
         state={templates}
         empty={(t) => t.length === 0}
+        skeleton={<SkeletonCard count={3} />}
       >
         {(list) => {
           if (list.length === 0) {

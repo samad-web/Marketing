@@ -7,6 +7,7 @@ import { Page, PageHead, Toolbar, SearchBox, Segmented, StatusPill } from '../co
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
 import { EmptyState } from '../components/EmptyState';
+import { SkeletonCard } from '../components/Skeleton';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
 import { Api, cacheUrl, posterDownloadUrl, setZipUrl, saveBlob, type PosterDTO } from '../lib/api';
@@ -67,7 +68,7 @@ export default function PostersView() {
         </div>
       </Toolbar>
 
-      <AsyncBoundary state={sets}>
+      <AsyncBoundary state={sets} skeleton={<SkeletonCard count={4} />}>
         {(allSets) => {
           if (allSets.length === 0) {
             return (
