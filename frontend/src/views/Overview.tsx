@@ -125,7 +125,7 @@ export default function OverviewView() {
                         <div style={{ fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--font-mono)' }}>{fmtDateTime(u.nextFireAt ?? u.scheduledFor)} · {u.frequency}</div>
                       </div>
                       <StatusPill status={u.status} />
-                      <button className="btn btn-ghost btn-sm" disabled={!u.posters[0]} onClick={async () => { await Api.sendNow(client.id, u.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={13} />Send now</button>
+                      <button className="btn btn-ghost btn-sm" disabled={!u.posters[0]} onClick={async () => { await Api.sendNow(client.id, u.posters[0].id); toast('Poster queued for WhatsApp dispatch', { type: 'success' }); }}><Icon name="send" size={13} />Send now</button>
                     </div>
                   );
                 })}
@@ -135,7 +135,7 @@ export default function OverviewView() {
         </Card>
       )}
 
-      {creating && <NewClientModal onClose={() => setCreating(false)} onCreated={(m) => { setCreating(false); toast(m); }} />}
+      {creating && <NewClientModal onClose={() => setCreating(false)} onCreated={(m) => { setCreating(false); toast(m, { type: 'success' }); }} />}
     </Page>
   );
 }

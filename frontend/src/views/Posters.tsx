@@ -36,11 +36,12 @@ export default function PostersView() {
   const downloadSelected = async () => {
     const posterIds = Object.entries(sel).filter(([, v]) => v).map(([k]) => k);
     if (!posterIds.length) return;
-    toast(`Building ZIP with ${posterIds.length} posters…`);
+    toast(`Building ZIP with ${posterIds.length} posters…`, { type: 'info' });
     try {
       const blob = await Api.bulkDownload(client.id, { posterIds });
       saveBlob(blob, `posters-${posterIds.length}.zip`);
-    } catch { toast('Download failed'); }
+      toast(`Successfully downloaded ${posterIds.length} posters`, { type: 'success' });
+    } catch { toast('Failed to download posters. Please try again.', { type: 'error' }); }
   };
 
   return (
@@ -123,7 +124,7 @@ export default function PostersView() {
                       <StatusPill status={s.status} />
                       <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--ink-3)' }}>{s.posters.length} formats · {s.frequency}</span>
                       <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-                        {s.status !== 'sent' && s.posters[0] && <button className="btn btn-ghost btn-sm" onClick={async () => { await Api.sendNow(client.id, s.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={13} />Send now</button>}
+                        {s.status !== 'sent' && s.posters[0] && <button className="btn btn-ghost btn-sm" onClick={async () => { await Api.sendNow(client.id, s.posters[0].id); toast('Poster queued for WhatsApp dispatch', { type: 'success' }); }}><Icon name="send" size={13} />Send now</button>}
                         <a className="btn btn-primary btn-sm" href={setZipUrl(client.id, s.id)}><Icon name="download" size={14} />ZIP</a>
                       </div>
                     </div>

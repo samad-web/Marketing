@@ -177,14 +177,121 @@ function Topbar() {
 
 function Toasts() {
   const { toasts } = useApp();
+
+  const getToastStyle = (type?: string) => {
+    const base = { background: 'var(--background-surface)', color: 'var(--text-primary)' };
+    switch (type) {
+      case 'success':
+        return { ...base, background: 'color-mix(in oklab, var(--status-success) 10%, var(--background-surface))', icon: 'check-circle', iconColor: 'var(--status-success)' };
+      case 'error':
+        return { ...base, background: 'color-mix(in oklab, var(--status-error) 10%, var(--background-surface))', icon: 'alert-circle', iconColor: 'var(--status-error)' };
+      case 'warning':
+        return { ...base, background: 'color-mix(in oklab, var(--status-warning) 10%, var(--background-surface))', icon: 'alert-triangle', iconColor: 'var(--status-warning)' };
+      case 'info':
+        return { ...base, background: 'color-mix(in oklab, var(--brand-primary) 10%, var(--background-surface))', icon: 'info', iconColor: 'var(--brand-primary)' };
+      default:
+        return { ...base, icon: 'bell', iconColor: 'var(--text-secondary)' };
+    }
+  };
+
   return (
-    <div style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 999, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {toasts.map((t) => (
-        <div key={t.id} className="card" style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '12px 15px', boxShadow: 'var(--shadow-3)', minWidth: 280, maxWidth: 380, animation: 'riseIn .3s ease both' }}>
-          <span style={{ width: 30, height: 30, borderRadius: 9, background: 'color-mix(in oklab, var(--pop) 30%, transparent)', color: 'var(--pop-ink)', display: 'grid', placeItems: 'center', flex: 'none' }}><Icon name="bell" size={16} /></span>
-          <span style={{ fontSize: 13, color: 'var(--ink)', lineHeight: 1.35 }}>{t.msg}</span>
-        </div>
-      ))}
+    <div style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 999, display: 'flex', flexDirection: 'column', gap: 12, pointerEvents: 'none' }}>
+      {toasts.map((t) => {
+        const style = getToastStyle(t.type);
+        return (
+          <div
+            key={t.id}
+            className="card"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              padding: '14px 16px',
+              boxShadow: 'var(--shadow-md)',
+              minWidth: 300,
+              maxWidth: 400,
+              animation: 'slideUp 300ms cubic-bezier(0.4, 0, 0.2, 1) both',
+              pointerEvents: 'auto',
+              background: style.background,
+            }}
+          >
+            {/* Icon */}
+            <div
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 'var(--radius-sm)',
+                background: `color-mix(in oklab, ${style.iconColor} 20%, transparent)`,
+                color: style.iconColor,
+                display: 'grid',
+                placeItems: 'center',
+                flex: 'none',
+              }}
+            >
+              <Icon name={style.icon as any} size={16} />
+            </div>
+
+            {/* Content */}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)', lineHeight: 1.4 }}>
+                {t.msg}
+              </div>
+            </div>
+
+            {/* Action */}
+            {(t.action || t.undo) && (
+              <div style={{ display: 'flex', gap: 6, marginLeft: 'auto', flex: 'none' }}>
+                {t.action && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      t.action?.onClick();
+                    }}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: 'var(--brand-primary)',
+                      background: 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      padding: '4px 8px',
+                      borderRadius: 'var(--radius-sm)',
+                      transition: 'background 150ms',
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = 'color-mix(in oklab, var(--brand-primary) 8%, transparent)')}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                  >
+                    {t.action.label}
+                  </button>
+                )}
+                {t.undo && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      t.undo?.onClick();
+                    }}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: 'var(--text-secondary)',
+                      background: 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      padding: '4px 8px',
+                      borderRadius: 'var(--radius-sm)',
+                      transition: 'background 150ms',
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = 'color-mix(in oklab, var(--text-secondary) 8%, transparent)')}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                  >
+                    {t.undo.label}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

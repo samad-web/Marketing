@@ -129,7 +129,7 @@ export default function ScheduleView() {
                     </div>
                     <StatusPill status={u.status} />
                     <button className="btn btn-ghost btn-sm" onClick={() => setEdit(u)}><Icon name="cog" size={13} />Adjust</button>
-                    {u.posters[0] && <button className="btn btn-ghost btn-sm" title="Send now" onClick={async () => { await Api.sendNow(client.id, u.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={13} /></button>}
+                    {u.posters[0] && <button className="btn btn-ghost btn-sm" title="Send now" onClick={async () => { await Api.sendNow(client.id, u.posters[0].id); toast('Poster queued for WhatsApp dispatch', { type: 'success' }); }}><Icon name="send" size={13} /></button>}
                   </div>
                 );
               })}
@@ -142,7 +142,7 @@ export default function ScheduleView() {
       {edit && (
         <EditModal set={edit} clientId={client.id}
           onClose={() => setEdit(null)}
-          onDone={(m) => { setEdit(null); toast(m); schedule.refetch(); }} />
+          onDone={(m) => { setEdit(null); toast(m, { type: 'success' }); schedule.refetch(); }} />
       )}
     </Page>
   );

@@ -1,7 +1,14 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Api, getToken, setToken, type AuthUser, type ClientDTO } from './api';
 
-interface Toast { id: number; msg: string; }
+export interface Toast {
+  id: number;
+  msg: string;
+  type?: 'success' | 'error' | 'info' | 'warning';
+  action?: { label: string; onClick: () => void | Promise<void> };
+  undo?: { label: string; onClick: () => void | Promise<void> };
+  duration?: number;
+}
 
 interface AppState {
   ready: boolean;
@@ -16,7 +23,7 @@ interface AppState {
 
   theme: 'light' | 'dark';
   setTheme: (t: 'light' | 'dark') => void;
-  toast: (msg: string) => void;
+  toast: (msg: string, opts?: Partial<Toast>) => void;
   toasts: Toast[];
 }
 
@@ -79,10 +86,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setClient(c);
   }, []);
 
-  const toast = useCallback((msg: string) => {
+  const toast = useCallback((msg: string, opts?: Partial<Toast>) => {
     const id = Date.now() + Math.random();
-    setToasts((s) => [...s, { id, msg }]);
-    setTimeout(() => setToasts((s) => s.filter((x) => x.id !== id)), 3800);
+    const duration = opts?.duration ?? 4000;
+    setToasts((s) => [...s, { id, msg, ...opts }]);
+    setTimeout(() => setToasts((s) => s.filter((x) => x.id !== id)), duration);
   }, []);
 
   return (

@@ -110,7 +110,7 @@ export default function TemplatesView() {
   );
 }
 
-function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; onBack: () => void; toast: (m: string) => void }) {
+function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; onBack: () => void; toast: (m: string, opts?: any) => void }) {
   const [name, setName] = useState('');
   const [ratioIdx, setRatioIdx] = useState(0);
   const [formats, setFormats] = useState(['instagram', 'linkedin']);
@@ -120,7 +120,7 @@ function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; on
 
   const handleCreate = async () => {
     if (!name.trim()) {
-      toast('Template name is required');
+      toast('Template name is required', { type: 'warning' });
       return;
     }
 
@@ -139,10 +139,10 @@ function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; on
         safeZoneJson: { top: 0.07, left: 0.07, right: 0.07, bottom: 0.07 },
       });
 
-      toast('Template created successfully');
+      toast('Template created successfully', { type: 'success' });
       onBack();
     } catch (err) {
-      toast('Failed to create template');
+      toast('Failed to create template. Please try again.', { type: 'error' });
       console.error(err);
     } finally {
       setLoading(false);
@@ -296,7 +296,7 @@ function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; on
   );
 }
 
-function TemplateEditor({ clientId, template, onBack, toast }: { clientId: string; template: TemplateDTO; onBack: () => void; toast: (m: string) => void }) {
+function TemplateEditor({ clientId, template, onBack, toast }: { clientId: string; template: TemplateDTO; onBack: () => void; toast: (m: string, opts?: any) => void }) {
   const [layers, setLayers] = useState<EditorLayer[]>(() => toEditor(template.currentVersion?.layersJson ?? []));
   const [selId, setSelId] = useState<string>('');
   const [ratioIdx, setRatioIdx] = useState(0);
@@ -328,9 +328,14 @@ function TemplateEditor({ clientId, template, onBack, toast }: { clientId: strin
   const upd = (patch: Partial<EditorLayer>) => setLayers((ls) => ls.map((l) => l.id === selId ? { ...l, ...patch } : l));
 
   const save = async () => {
-    await Api.updateTemplate(clientId, template.id, { name, layers: toApi(layers), safeZone: template.currentVersion?.safeZoneJson ?? { top: 7, right: 7, bottom: 7, left: 7 }, defaultFormats: template.currentVersion?.defaultFormats ?? [] });
-    toast('Template saved');
-    onBack();
+    try {
+      await Api.updateTemplate(clientId, template.id, { name, layers: toApi(layers), safeZone: template.currentVersion?.safeZoneJson ?? { top: 7, right: 7, bottom: 7, left: 7 }, defaultFormats: template.currentVersion?.defaultFormats ?? [] });
+      toast('Template saved successfully', { type: 'success' });
+      onBack();
+    } catch (err) {
+      toast('Failed to save template. Please try again.', { type: 'error' });
+      console.error(err);
+    }
   };
 
   if (!sel) return <Empty label="This template has no layers." />;
