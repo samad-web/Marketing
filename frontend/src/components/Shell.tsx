@@ -3,6 +3,8 @@ import { type ReactNode, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from './Icon';
 import { Breadcrumb } from './Navigation';
+import { NotificationProvider } from '../lib/notificationContext';
+import { NotificationBell } from './NotificationBell';
 import { NAV } from '../lib/data';
 import { useApp } from '../lib/appContext';
 
@@ -148,21 +150,7 @@ function Topbar() {
         <button className="icon-btn" title="Help">
           <Icon name="help" size={18} />
         </button>
-        <button className="icon-btn" title="Notifications" style={{ position: 'relative' }}>
-          <Icon name="bell" size={18} />
-          <span
-            style={{
-              position: 'absolute',
-              top: 8,
-              right: 8,
-              width: 7,
-              height: 7,
-              borderRadius: '50%',
-              background: 'var(--brand-primary)',
-              border: '2px solid var(--background-surface)',
-            }}
-          />
-        </button>
+        <NotificationBell />
         <button
           className="icon-btn"
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -298,15 +286,17 @@ function Toasts() {
 
 export function Layout() {
   return (
-    <div className="app">
-      <Sidebar />
-      <div className="main">
-        <Topbar />
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          <Outlet />
+    <NotificationProvider>
+      <div className="app">
+        <Sidebar />
+        <div className="main">
+          <Topbar />
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <Outlet />
+          </div>
         </div>
+        <Toasts />
       </div>
-      <Toasts />
-    </div>
+    </NotificationProvider>
   );
 }
