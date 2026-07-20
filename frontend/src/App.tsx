@@ -9,6 +9,7 @@ import AiStudioView from './views/AiStudio';
 import InspirationsView from './views/Inspirations';
 import GenerateView from './views/Generate';
 import OverviewView from './views/Overview';
+import MarketingWorkspaceView from './views/MarketingWorkspace';
 import ClientDashboardView from './views/ClientDashboard';
 import PostersView from './views/Posters';
 import TemplatesView from './views/Templates';
@@ -32,10 +33,11 @@ export default function App() {
             }
           >
             <Route index element={<Navigate to="/posters" replace />} />
+            <Route path="overview" element={<OverviewView />} />
+            <Route path="workspace" element={<MarketingWorkspaceView />} />
             <Route path="ai" element={<AiStudioView />} />
             <Route path="inspirations" element={<InspirationsView />} />
             <Route path="generate" element={<GenerateView />} />
-            <Route path="overview" element={<OverviewView />} />
             <Route path="dashboard" element={<ClientDashboardView />} />
             <Route path="posters" element={<PostersView />} />
             <Route path="templates" element={<TemplatesView />} />
