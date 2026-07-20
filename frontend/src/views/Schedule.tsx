@@ -1,4 +1,4 @@
-/* ===== Schedule — when generated poster sets fire to WhatsApp. Schedule is
+/* ===== Schedule -- when generated poster sets fire to WhatsApp. Schedule is
    seeded from the sheet on generate; adjust it here. ===== */
 import { useState } from 'react';
 import { Icon } from '../components/Icon';
@@ -48,10 +48,10 @@ function EditModal({ set, clientId, onClose, onDone }: {
   const c = campaignFromSet(set);
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', padding: 20 }}>
-      <div onClick={(e) => e.stopPropagation()} className="card rise" style={{ width: 460, maxWidth: '100%', padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div onClick={(e) => e.stopPropagation()} className="card rise modal-content" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Icon name="calendar" size={18} style={{ color: 'var(--brand)' }} />
-          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, flex: 1 }}>Schedule — {c.headline.replace('\n', ' ')}</div>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, flex: 1 }}>Schedule -- {c.headline.replace('\n', ' ')}</div>
           <button className="icon-btn" onClick={onClose}><Icon name="x" size={16} /></button>
         </div>
         <label><div style={lbl}>Send at</div><input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} style={field} /></label>
@@ -82,7 +82,7 @@ export default function ScheduleView() {
       <Breadcrumb />
       <PageHeader
         title="Schedule"
-        description="Upcoming WhatsApp sends — seeded from the sheet, adjustable here"
+        description="Upcoming WhatsApp sends -- seeded from the sheet, adjustable here"
         secondaryAction={{
           label: 'Refresh',
           icon: 'refresh',
@@ -124,7 +124,7 @@ export default function ScheduleView() {
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.headline.replace('\n', ' ')}</div>
                       <div style={{ fontSize: 11.5, color: 'var(--ink-3)', fontFamily: 'var(--font-mono)' }}>
-                        {when ? new Date(when).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'} · {u.frequency}
+                        {when ? new Date(when).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '--'} · {u.frequency}
                       </div>
                     </div>
                     <StatusPill status={u.status} />

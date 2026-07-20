@@ -1,4 +1,4 @@
-/* ===== Generate flow — config + server preview + real BullMQ run via SSE ===== */
+/* ===== Generate flow -- config + server preview + real BullMQ run via SSE ===== */
 import { useState, useEffect, useRef, type ReactNode, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
@@ -74,7 +74,7 @@ function GenerateInner({ clientId, templates, formats, toast, navigate }: {
 
   const [templateId, setTemplateId] = useState(firstTemplate.id);
   const [selected, setSelected] = useState<string[]>(defaultSel);
-  const [caption, setCaption] = useState('{{headline}} — {{cta}}. Link in bio.');
+  const [caption, setCaption] = useState('{{headline}} -- {{cta}}. Link in bio.');
   const [frequency, setFrequency] = useState<Frequency>('once');
   const [waFormat, setWaFormat] = useState(defaultSel.find((id) => fmtById[id]?.slug === 'whatsapp-status') ?? defaultSel[0] ?? '');
 
@@ -111,10 +111,10 @@ function GenerateInner({ clientId, templates, formats, toast, navigate }: {
         const log = p.log.slice();
         const next = { ...p, log };
         if (e.type === 'queued') log.push({ kind: 'dim', msg: `${e.rows ?? 0} rows queued · diffing source_row_hash` });
-        else if (e.type === 'set-start') log.push({ kind: 'set', msg: `Set «${e.setSlug}» — ${e.formats} formats` });
+        else if (e.type === 'set-start') log.push({ kind: 'set', msg: `Set «${e.setSlug}» -- ${e.formats} formats` });
         else if (e.type === 'poster') { log.push({ kind: 'ok', msg: String(e.fileName) }); next.current = String(e.fileName); }
         else if (e.type === 'progress') { next.done = Number(e.done); next.total = Number(e.total); next.sets = Number(e.sets); next.setsDone = Number(e.setsDone); }
-        else if (e.type === 'done') { next.done = Number(e.total); log.push({ kind: 'set', msg: `Complete — ${e.total} posters across ${e.sets} sets.` }); setTimeout(() => setMode('done'), 600); }
+        else if (e.type === 'done') { next.done = Number(e.total); log.push({ kind: 'set', msg: `Complete -- ${e.total} posters across ${e.sets} sets.` }); setTimeout(() => setMode('done'), 600); }
         else if (e.type === 'error') { log.push({ kind: 'err', msg: String(e.message) }); }
         next.log = log.slice(-80);
         return next;
@@ -148,8 +148,8 @@ function GenerateInner({ clientId, templates, formats, toast, navigate }: {
             <div style={{ position: 'absolute', inset: 0, width: pct + '%', borderRadius: 20, background: 'linear-gradient(90deg, var(--brand), color-mix(in oklab, var(--brand) 55%, var(--pop)))', transition: 'width .25s' }} />
           </div>
           <div style={{ display: 'flex', gap: 18, marginTop: 11, fontSize: 12.5, color: 'var(--ink-2)' }}>
-            <span><b style={{ fontFamily: 'var(--font-mono)', color: 'var(--ink)' }}>{progress.done}/{progress.total || '—'}</b> posters</span>
-            <span><b style={{ fontFamily: 'var(--font-mono)', color: 'var(--ink)' }}>{progress.setsDone}/{progress.sets || '—'}</b> sets</span>
+            <span><b style={{ fontFamily: 'var(--font-mono)', color: 'var(--ink)' }}>{progress.done}/{progress.total || '--'}</b> posters</span>
+            <span><b style={{ fontFamily: 'var(--font-mono)', color: 'var(--ink)' }}>{progress.setsDone}/{progress.sets || '--'}</b> sets</span>
             <span style={{ marginLeft: 'auto', fontFamily: 'var(--font-mono)', color: 'var(--ink-3)' }}>uploading to Drive</span>
           </div>
         </div>
@@ -236,7 +236,7 @@ function GenerateInner({ clientId, templates, formats, toast, navigate }: {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(380px, 440px) 1fr', flex: 1, minHeight: 0 }}>
+      <div className="config-grid" style={{ flex: 1, minHeight: 0 }}>
         <div style={{ overflowY: 'auto', padding: 'var(--pad)', borderRight: '1px solid var(--line)', opacity: mode === 'config' ? 1 : 0.5, pointerEvents: mode === 'config' ? 'auto' : 'none', transition: 'opacity .2s' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
             <section>
@@ -277,7 +277,7 @@ function GenerateInner({ clientId, templates, formats, toast, navigate }: {
                     <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>WhatsApp send format</div>
                     <div style={{ position: 'relative' }}>
                       <select value={waFormat} onChange={(e) => setWaFormat(e.target.value)} style={inputStyle('select')}>
-                        {selected.length ? selected.map((id) => <option key={id} value={id}>{fmtById[id]?.name ?? id}</option>) : <option>—</option>}
+                        {selected.length ? selected.map((id) => <option key={id} value={id}>{fmtById[id]?.name ?? id}</option>) : <option>--</option>}
                       </select>
                       <span style={{ position: 'absolute', right: 11, top: 12, pointerEvents: 'none', color: 'var(--ink-3)' }}><Icon name="chevronDown" size={15} /></span>
                     </div>

@@ -1,4 +1,4 @@
-/* ===== AI Studio — generate posters from a text prompt via OpenAI Images. ===== */
+/* ===== AI Studio -- generate posters from a text prompt via OpenAI Images. ===== */
 import { useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
@@ -12,9 +12,9 @@ import { Api, cacheUrl, type Frequency, type SocialFormatDTO, type PosterSetDTO,
 import { AsyncBoundary } from '../components/Async';
 
 const PROMPT_TIPS = [
-  'A vibrant Diwali sale poster, warm gold and crimson, fireworks, “Up to 50% off” in bold.',
+  'A vibrant Diwali sale poster, warm gold and crimson, fireworks, "Up to 50% off" in bold.',
   'Minimalist coffee-shop promo, cream background, single espresso cup, elegant serif headline.',
-  'Energetic gym membership flyer, neon on dark, dynamic athlete silhouette, “New Year, New You”.',
+  'Energetic gym membership flyer, neon on dark, dynamic athlete silhouette, "New Year, New You".',
 ];
 
 /** Case-insensitive cell lookup across a sheet row's columns. */
@@ -134,20 +134,20 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div style={{ width: 40, height: 40, borderRadius: 11, background: 'color-mix(in oklab, var(--err) 14%, transparent)', color: 'var(--err)', display: 'grid', placeItems: 'center', flex: 'none' }}><Icon name="bolt" size={20} /></div>
             <div>
-              <div style={{ fontWeight: 700, fontSize: 14 }}>AI generation isn’t configured</div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>AI generation isn't configured</div>
               <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>Add <span style={{ fontFamily: 'var(--font-mono)' }}>OPENAI_API_KEY</span> to <span style={{ fontFamily: 'var(--font-mono)' }}>backend/.env</span> and restart the backend. You can still set things up below.</div>
             </div>
           </div>
         </Card>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(360px, 460px) 1fr', gap: 'var(--gap)', alignItems: 'start' }}>
+      <div className="two-col-layout">
         {/* ---- left: prompt + options ---- */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
-          <Card title="Prompt" sub="Describe the whole poster — text, style, colours, mood"
+          <Card title="Prompt" sub="Describe the whole poster -- text, style, colours, mood"
             right={<button className="btn btn-ghost btn-sm" onClick={() => setImporting(true)}><Icon name="sheet" size={14} />Import from Sheet</button>}>
             <textarea autoFocus value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={5}
-              placeholder="e.g. A bold summer-sale poster for a fashion store, magenta and citron, “Up to 40% off”, modern sans-serif, clean composition."
+              placeholder='e.g. A bold summer-sale poster for a fashion store, magenta and citron, "Up to 40% off", modern sans-serif, clean composition.'
               style={inputStyle('textarea')} />
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
               {PROMPT_TIPS.map((t, i) => (
@@ -158,7 +158,7 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
             </div>
           </Card>
 
-          <Card title="Formats" sub="One image is generated per format — each is a separate AI call">
+          <Card title="Formats" sub="One image is generated per format -- each is a separate AI call">
             <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
               <button className="btn btn-ghost btn-sm" onClick={() => setSelected(defaultSel)}>Defaults</button>
               {selected.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setSelected([])}>Clear</button>}
@@ -167,10 +167,10 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
             <FormatGrid formats={formats} selected={selected} toggle={toggle} />
           </Card>
 
-          <Card title="Send & schedule" sub="Optional — caption + when to send to the client’s WhatsApp">
+          <Card title="Send & schedule" sub="Optional -- caption + when to send to the client's WhatsApp">
             <label style={{ display: 'block', marginBottom: 13 }}>
               <div style={lbl}>Caption <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}>· WhatsApp message text</span></div>
-              <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={2} placeholder="🎉 Big summer sale — up to 40% off!" style={inputStyle('textarea')} />
+              <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={2} placeholder="🎉 Big summer sale -- up to 40% off!" style={inputStyle('textarea')} />
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 9, cursor: 'pointer', marginBottom: scheduleOn ? 13 : 0 }}>
               <input type="checkbox" checked={scheduleOn} onChange={(e) => setScheduleOn(e.target.checked)} />
@@ -194,7 +194,7 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
 
           {err && <div style={{ fontSize: 13, color: 'var(--err)', padding: '0 4px' }}>✗ {err}</div>}
           <button className="btn btn-primary" disabled={busy || !aiReady} onClick={generate} style={{ height: 46, fontSize: 14.5 }}>
-            {busy ? <><Spinner size={16} />Generating… (this can take ~10–30s per format)</> : <><Icon name="sparkles" size={17} fill />Generate poster</>}
+            {busy ? <><Spinner size={16} />Generating… (this can take ~10-30s per format)</> : <><Icon name="sparkles" size={17} fill />Generate poster</>}
           </button>
         </div>
 
@@ -246,7 +246,7 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
             const date = pickCell(cells, 'date', 'send date', 'scheduled');
             if (date) { setScheduleOn(true); setDate(date); const t = pickCell(cells, 'time', 'send time'); if (t) setTime(t); }
             setImporting(false);
-            toast('Imported from sheet — tweak the prompt and generate');
+            toast('Imported from sheet -- tweak the prompt and generate');
           }}
         />
       )}

@@ -36,8 +36,8 @@ export function AdminView() {
       />
 
       <Card title="Clients" sub="Open a client to view its dashboard" right={user?.role === 'Admin' && <button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}><Icon name="plus" size={14} />New client</button>}>
-        {clients.length === 0 ? <Empty label="No clients yet. Use the “New client” button to add one." /> : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+        {clients.length === 0 ? <Empty label='No clients yet. Use the "New client" button to add one.' /> : (
+          <div className="admin-grid">
             {clients.map((cl) => (
               <button key={cl.id} className="card" onClick={() => openClient(cl.id)}
                 style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, textAlign: 'left', cursor: 'pointer', background: 'var(--surface)' }}>
@@ -71,7 +71,7 @@ export function AdminView() {
                     <td style={tdS()}><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Avatar name={u.name} color={clientColor(u.email)} size={32} /><div><div style={{ fontWeight: 600 }}>{u.name}</div><div style={{ fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--font-mono)' }}>{u.email}</div></div></div></td>
                     <td style={tdS()}><span className="pill" style={{ background: u.role === 'Admin' ? 'color-mix(in oklab,var(--brand) 14%,transparent)' : 'var(--surface-2)', color: u.role === 'Admin' ? 'var(--brand-ink)' : 'var(--ink-2)' }}>{u.role}</span></td>
                     <td style={{ ...tdS(), color: 'var(--ink-2)', fontSize: 12.5 }}>{u.clientIds.length === 0 ? 'All' : `${u.clientIds.length} client(s)`}</td>
-                    <td style={{ ...tdS(), color: 'var(--ink-3)', fontFamily: 'var(--font-mono)', fontSize: 12 }}>{u.lastActiveAt ? new Date(u.lastActiveAt).toLocaleDateString() : '—'}</td>
+                    <td style={{ ...tdS(), color: 'var(--ink-3)', fontFamily: 'var(--font-mono)', fontSize: 12 }}>{u.lastActiveAt ? new Date(u.lastActiveAt).toLocaleDateString() : '--'}</td>
                   </tr>
                 ))}
               </tbody>
