@@ -10,6 +10,7 @@ import { useAsync } from '../lib/useAsync';
 import { Api, subscribeProgress, type SheetEntryDTO, type Frequency } from '../lib/api';
 import { extractError } from '../lib/useAsync';
 import { PhoneInput } from '../components/PhoneInput';
+import { BrandKitTab } from '../components/BrandKitTab';
 import { SHEET_SCHEMA, SHEET_STARTER } from '../lib/data';
 
 function fmtDateTime(iso: string | null) {
@@ -414,6 +415,7 @@ export function SheetView() {
 
 export function SettingsView() {
   const { client, toast, refetchClients } = useApp();
+  const [tab, setTab] = useState<'client' | 'brand'>('client');
   const [form, setForm] = useState<Record<string, string>>({});
   if (!client) return <Empty label="Create a client to get started." />;
   const val = (k: keyof typeof client) => form[k] ?? (client[k] as string | null) ?? '';
@@ -437,59 +439,91 @@ export function SettingsView() {
       <PageHeader
         title="Settings"
         description={client.name}
-        action={{
+        action={tab === 'client' ? {
           label: 'Save changes',
           icon: 'check',
           onClick: save,
-        }}
+        } : undefined}
       />
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--gap)', alignItems: 'start' }}>
-        <Card title="Client details">
-          {fld('Client name', 'name')}
-          {fld('Slug', 'slug', true)}
-          <div style={{ marginBottom: 13 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>WhatsApp number <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}>· posters are sent here</span></div>
-            <PhoneInput key={client.id} value={client.phone ?? ''} onChange={(e164) => setForm((f) => ({ ...f, phone: e164 }))} />
-          </div>
-          <label style={{ display: 'block' }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>Timezone</div>
-            <div style={{ position: 'relative' }}>
-              <select value={val('timezone')} onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))} style={{ width: '100%', height: 40, padding: '0 30px 0 12px', borderRadius: 10, border: '1px solid var(--line-2)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13.5, appearance: 'none', outline: 'none' }}>
-                {['Asia/Kolkata', 'Europe/Berlin', 'America/New_York', 'Asia/Tokyo', 'UTC'].map((t) => <option key={t}>{t}</option>)}
-              </select>
-              <span style={{ position: 'absolute', right: 11, top: 12, pointerEvents: 'none', color: 'var(--ink-3)' }}><Icon name="chevronDown" size={15} /></span>
-            </div>
-          </label>
-        </Card>
 
-        <Card title="Integrations" sub="Configured globally in the backend (.env)">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {([
-              ['Google Sheet', 'Set GOOGLE_SHEET_ID in the backend .env'],
-              ['Google Drive', 'Posters folder auto-created under DRIVE_ROOT_FOLDER_ID'],
-              ['Evolution API (WhatsApp)', 'Set EVOLUTION_API_URL / KEY / INSTANCE in .env'],
-            ] as [string, string][]).map(([t, d]) => (
-              <div key={t} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '11px 13px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
-                <Icon name="cog" size={16} style={{ color: 'var(--ink-3)' }} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>{t}</div>
-                  <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{d}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card title="Danger zone" style={{ borderColor: 'color-mix(in oklab, var(--err) 35%, var(--line))' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Archive client</div>
-              <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>Pauses all schedules. Posters & Drive files are kept.</div>
-            </div>
-            <button className="btn btn-ghost btn-sm" onClick={async () => { await Api.archiveClient(client.id); toast('Client archived'); await refetchClients(); }} style={{ color: 'var(--err)', borderColor: 'color-mix(in oklab, var(--err) 40%, var(--line))' }}><Icon name="archive" size={14} />Archive</button>
-          </div>
-        </Card>
+      {/* Tab Navigation */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 20, borderBottom: '1px solid var(--line)', paddingBottom: 0 }}>
+        {(['client', 'brand'] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            style={{
+              paddingBottom: 12,
+              paddingTop: 12,
+              paddingLeft: 0,
+              paddingRight: 20,
+              fontSize: 13.5,
+              fontWeight: t === tab ? 600 : 500,
+              color: t === tab ? 'var(--ink)' : 'var(--ink-3)',
+              background: 'transparent',
+              border: 'none',
+              borderBottom: t === tab ? '2px solid var(--brand)' : 'none',
+              cursor: 'pointer',
+              transition: 'all 150ms'
+            }}
+          >
+            {t === 'client' ? 'Client Settings' : 'Brand Kit'}
+          </button>
+        ))}
       </div>
+
+      {/* Tab Content */}
+      {tab === 'client' ? (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--gap)', alignItems: 'start' }}>
+          <Card title="Client details">
+            {fld('Client name', 'name')}
+            {fld('Slug', 'slug', true)}
+            <div style={{ marginBottom: 13 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>WhatsApp number <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}>· posters are sent here</span></div>
+              <PhoneInput key={client.id} value={client.phone ?? ''} onChange={(e164) => setForm((f) => ({ ...f, phone: e164 }))} />
+            </div>
+            <label style={{ display: 'block' }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>Timezone</div>
+              <div style={{ position: 'relative' }}>
+                <select value={val('timezone')} onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))} style={{ width: '100%', height: 40, padding: '0 30px 0 12px', borderRadius: 10, border: '1px solid var(--line-2)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13.5, appearance: 'none', outline: 'none' }}>
+                  {['Asia/Kolkata', 'Europe/Berlin', 'America/New_York', 'Asia/Tokyo', 'UTC'].map((t) => <option key={t}>{t}</option>)}
+                </select>
+                <span style={{ position: 'absolute', right: 11, top: 12, pointerEvents: 'none', color: 'var(--ink-3)' }}><Icon name="chevronDown" size={15} /></span>
+              </div>
+            </label>
+          </Card>
+
+          <Card title="Integrations" sub="Configured globally in the backend (.env)">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {([
+                ['Google Sheet', 'Set GOOGLE_SHEET_ID in the backend .env'],
+                ['Google Drive', 'Posters folder auto-created under DRIVE_ROOT_FOLDER_ID'],
+                ['Evolution API (WhatsApp)', 'Set EVOLUTION_API_URL / KEY / INSTANCE in .env'],
+              ] as [string, string][]).map(([t, d]) => (
+                <div key={t} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '11px 13px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+                  <Icon name="cog" size={16} style={{ color: 'var(--ink-3)' }} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{t}</div>
+                    <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{d}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card title="Danger zone" style={{ borderColor: 'color-mix(in oklab, var(--err) 35%, var(--line))' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600 }}>Archive client</div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>Pauses all schedules. Posters & Drive files are kept.</div>
+              </div>
+              <button className="btn btn-ghost btn-sm" onClick={async () => { await Api.archiveClient(client.id); toast('Client archived'); await refetchClients(); }} style={{ color: 'var(--err)', borderColor: 'color-mix(in oklab, var(--err) 40%, var(--line))' }}><Icon name="archive" size={14} />Archive</button>
+            </div>
+          </Card>
+        </div>
+      ) : (
+        <BrandKitTab />
+      )}
     </Page>
   );
 }
