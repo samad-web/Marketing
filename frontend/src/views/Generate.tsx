@@ -5,6 +5,9 @@ import { Icon } from '../components/Icon';
 import { TemplatePicker, FormatGrid } from '../components/FormatGrid';
 import { AsyncBoundary, Empty, Loading, ErrorState } from '../components/Async';
 import { EmptyState } from '../components/EmptyState';
+import { MultiPlatformPanel } from '../components/MultiPlatformPanel';
+import { Page } from '../components/ui';
+import { PageHeader } from '../components/Navigation';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
 import { Api, subscribeProgress, type PreviewItem, type Frequency, type SocialFormatDTO, type TemplateDTO } from '../lib/api';
@@ -235,61 +238,79 @@ function GenerateInner({ clientId, templates, formats, toast, navigate }: {
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div className="config-grid" style={{ flex: 1, minHeight: 0 }}>
-        <div style={{ overflowY: 'auto', padding: 'var(--pad)', borderRight: '1px solid var(--line)', opacity: mode === 'config' ? 1 : 0.5, pointerEvents: mode === 'config' ? 'auto' : 'none', transition: 'opacity .2s' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
-            <section>
-              <SectionHead n="1" title="Template" hint="base layout" />
-              <TemplatePicker templates={templates} value={templateId} onChange={setTemplateId} />
-            </section>
-            <section>
-              <SectionHead n="2" title="Social formats" right={
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button className="btn btn-ghost btn-sm" onClick={() => setSelected(formats.filter((f) => f.isDefault).map((f) => f.id))}>Defaults</button>
-                  <button className="btn btn-ghost btn-sm" onClick={() => setSelected(formats.map((f) => f.id))}>All</button>
-                  {selected.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setSelected([])}>Clear</button>}
+    <Page>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
+        <PageHeader
+          title="Poster Generation"
+          description="Generate posters in multiple formats and optimize for different platforms"
+          secondaryAction={{
+            label: 'View Posters',
+            icon: 'images',
+            onClick: () => navigate('/posters')
+          }}
+        />
+
+        {/* Legacy Generate Interface */}
+        <div style={{ display: 'flex', flexDirection: 'column', height: 'auto' }}>
+        <div className="config-grid" style={{ minHeight: 0 }}>
+          <div style={{ overflowY: 'auto', padding: 'var(--pad)', borderRight: '1px solid var(--line)', opacity: mode === 'config' ? 1 : 0.5, pointerEvents: mode === 'config' ? 'auto' : 'none', transition: 'opacity .2s' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
+              <section>
+                <SectionHead n="1" title="Template" hint="base layout" />
+                <TemplatePicker templates={templates} value={templateId} onChange={setTemplateId} />
+              </section>
+              <section>
+                <SectionHead n="2" title="Social formats" right={
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setSelected(formats.filter((f) => f.isDefault).map((f) => f.id))}>Defaults</button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setSelected(formats.map((f) => f.id))}>All</button>
+                    {selected.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setSelected([])}>Clear</button>}
+                  </div>
+                } />
+                <div style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '-4px 0 12px' }}>
+                  <b style={{ color: 'var(--brand-ink)' }}>{selected.length}</b> selected · each row redraws per ratio inside its safe zone
                 </div>
-              } />
-              <div style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '-4px 0 12px' }}>
-                <b style={{ color: 'var(--brand-ink)' }}>{selected.length}</b> selected · each row redraws per ratio inside its safe zone
-              </div>
-              <FormatGrid formats={formats} selected={selected} toggle={toggle} />
-            </section>
-            <section>
-              <SectionHead n="3" title="Overrides" hint="optional" />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <label style={{ display: 'block' }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>Caption template</div>
-                  <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={2} style={inputStyle('textarea')} />
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <FormatGrid formats={formats} selected={selected} toggle={toggle} />
+              </section>
+              <section>
+                <SectionHead n="3" title="Overrides" hint="optional" />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <label style={{ display: 'block' }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>Frequency</div>
-                    <div style={{ position: 'relative' }}>
-                      <select value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)} style={inputStyle('select')}>
-                        {(['once', 'daily', 'weekly', 'monthly', 'yearly'] as Frequency[]).map((f) => <option key={f} value={f}>{f[0].toUpperCase() + f.slice(1)}</option>)}
-                      </select>
-                      <span style={{ position: 'absolute', right: 11, top: 12, pointerEvents: 'none', color: 'var(--ink-3)' }}><Icon name="chevronDown" size={15} /></span>
-                    </div>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>Caption template</div>
+                    <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={2} style={inputStyle('textarea')} />
                   </label>
-                  <label style={{ display: 'block' }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>WhatsApp send format</div>
-                    <div style={{ position: 'relative' }}>
-                      <select value={waFormat} onChange={(e) => setWaFormat(e.target.value)} style={inputStyle('select')}>
-                        {selected.length ? selected.map((id) => <option key={id} value={id}>{fmtById[id]?.name ?? id}</option>) : <option>--</option>}
-                      </select>
-                      <span style={{ position: 'absolute', right: 11, top: 12, pointerEvents: 'none', color: 'var(--ink-3)' }}><Icon name="chevronDown" size={15} /></span>
-                    </div>
-                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <label style={{ display: 'block' }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>Frequency</div>
+                      <div style={{ position: 'relative' }}>
+                        <select value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)} style={inputStyle('select')}>
+                          {(['once', 'daily', 'weekly', 'monthly', 'yearly'] as Frequency[]).map((f) => <option key={f} value={f}>{f[0].toUpperCase() + f.slice(1)}</option>)}
+                        </select>
+                        <span style={{ position: 'absolute', right: 11, top: 12, pointerEvents: 'none', color: 'var(--ink-3)' }}><Icon name="chevronDown" size={15} /></span>
+                      </div>
+                    </label>
+                    <label style={{ display: 'block' }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>WhatsApp send format</div>
+                      <div style={{ position: 'relative' }}>
+                        <select value={waFormat} onChange={(e) => setWaFormat(e.target.value)} style={inputStyle('select')}>
+                          {selected.length ? selected.map((id) => <option key={id} value={id}>{fmtById[id]?.name ?? id}</option>) : <option>--</option>}
+                        </select>
+                        <span style={{ position: 'absolute', right: 11, top: 12, pointerEvents: 'none', color: 'var(--ink-3)' }}><Icon name="chevronDown" size={15} /></span>
+                      </div>
+                    </label>
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
+            </div>
           </div>
+          <div style={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>{stage}</div>
         </div>
-        <div style={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>{stage}</div>
+        {mode === 'config' && summaryBar}
       </div>
-      {mode === 'config' && summaryBar}
-    </div>
+
+        {/* Multi-Platform Generation Panel (Phase 10) */}
+        <MultiPlatformPanel />
+      </div>
+    </Page>
   );
 }
