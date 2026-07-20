@@ -27,6 +27,7 @@ export const NAV: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
   { id: 'overview', label: 'Overview', icon: 'users' },
   { id: 'workspace', label: 'Marketing Workspace', icon: 'lightbulb' },
+  { id: 'campaigns', label: 'Campaigns', icon: 'briefcase' },
   { id: 'ai', label: 'AI Studio', icon: 'sparkles' },
   { id: 'inspirations', label: 'Inspirations', icon: 'folder' },
   { id: 'generate', label: 'Generate', icon: 'bolt' },
