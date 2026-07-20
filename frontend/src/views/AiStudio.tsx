@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { FormatGrid } from '../components/FormatGrid';
 import { AIAssistantSidebar } from '../components/AIAssistantSidebar';
+import { QualityChecker } from '../components/QualityChecker';
 import { Page, PageHead, Card } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { Empty, Loading, ErrorState } from '../components/Async';
@@ -91,6 +92,7 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
   const [err, setErr] = useState('');
   const [result, setResult] = useState<PosterSetDTO | null>(null);
   const [importing, setImporting] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<'assistant' | 'quality'>('assistant');
 
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
@@ -238,9 +240,40 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
         </Card>
         </div>
 
-        {/* ---- right: AI Assistant ---- */}
+        {/* ---- right: AI & Quality Sidebar ---- */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
-          <AIAssistantSidebar />
+          {/* Tab Navigation */}
+          <Card>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {(['assistant', 'quality'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setSidebarTab(tab)}
+                  style={{
+                    flex: 1,
+                    padding: '8px 12px',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    borderRadius: 'var(--radius-sm)',
+                    border: sidebarTab === tab ? '2px solid var(--brand)' : '1px solid var(--line)',
+                    background: sidebarTab === tab ? 'var(--brand)08' : 'transparent',
+                    color: sidebarTab === tab ? 'var(--brand)' : 'var(--ink)',
+                    cursor: 'pointer',
+                    textTransform: 'capitalize',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  {tab === 'assistant' && <Icon name="sparkles" size={12} style={{ marginRight: 4 }} />}
+                  {tab === 'quality' && <Icon name="check-circle" size={12} style={{ marginRight: 4 }} />}
+                  {tab}
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          {/* Tab Content */}
+          {sidebarTab === 'assistant' && <AIAssistantSidebar />}
+          {sidebarTab === 'quality' && <QualityChecker />}
         </div>
       </div>
 
