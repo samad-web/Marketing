@@ -154,121 +154,144 @@
 }
 
 /* ============================================================
-   DEEP NAVY DARK THEME
+   DEEP NAVY DARK THEME — REFINED FOR PREMIUM ENTERPRISE
+
+   Surface Hierarchy:
+   - App Background: #0B1426 (deepest)
+   - Sidebar: #16253D
+   - Main Surface: #16253D
+   - Cards: #223755 (elevated)
+   - Hover Surface: #29456A (interactive feedback)
+   - Borders: #314A68 (subtle depth)
+
+   Gold Accent System:
+   - Primary: #D4A574
+   - Hover: #E0B98A
+   - Pressed: #C7925E
+   - Glow: rgba(212,165,116,.15)
+
    ============================================================ */
 [data-theme="dark"] {
-  /* ---------- BACKGROUNDS ---------- */
-  --background-primary: #0F1E3F;
-  --background-secondary: #213A56;
-  --background-surface: #213A56;
-  --background-surface-hover: #2D4A68;
-  --background-overlay: rgba(0, 0, 0, 0.55);
+  /* ---------- SURFACE HIERARCHY ---------- */
+  --background-primary: #0B1426;
+  --background-secondary: #16253D;
+  --background-surface: #16253D;
+  --background-surface-hover: #1E2E4F;
+  --background-overlay: rgba(0, 0, 0, 0.60);
+
+  /* ---------- CARD ELEVATION ---------- */
+  --card-background: #223755;
+  --card-border: #314A68;
+  --card-hover: #29456A;
+  --card-active: rgba(212, 165, 116, 0.10);
 
   /* ---------- TEXT / TYPOGRAPHY ---------- */
   --text-primary: #FFFFFF;
-  --text-secondary: rgba(255, 255, 255, 0.72);
-  --text-tertiary: rgba(255, 255, 255, 0.45);
-  --text-muted: rgba(255, 255, 255, 0.45);
-  --text-inverse: #0F1E3F;
+  --text-secondary: rgba(255, 255, 255, 0.75);
+  --text-tertiary: rgba(255, 255, 255, 0.50);
+  --text-muted: rgba(255, 255, 255, 0.40);
+  --text-inverse: #0B1426;
 
   /* ---------- BORDERS & DIVIDERS ---------- */
-  --border-default: rgba(255, 255, 255, 0.08);
-  --border-subtle: rgba(255, 255, 255, 0.04);
-  --border-strong: #CDAA80;
-  --border-hover: rgba(255, 255, 255, 0.12);
+  --border-default: #314A68;
+  --border-subtle: rgba(49, 74, 104, 0.60);
+  --border-strong: #D4A574;
+  --border-hover: rgba(212, 165, 116, 0.25);
+
+  /* ---------- PRIMARY GOLD ACCENT SYSTEM ---------- */
+  --brand-primary: #D4A574;
+  --brand-primary-text: #0B1426;
+  --brand-primary-hover: #E0B98A;
+  --brand-primary-pressed: #C7925E;
+  --brand-primary-glow: rgba(212, 165, 116, 0.15);
 
   /* ---------- BUTTONS ---------- */
-  --button-primary: #CDAA80;
-  --button-primary-text: #0F1E3F;
-  --button-primary-hover: #B8956A;
-  --button-secondary: #6D8FA3;
+  --button-primary: #D4A574;
+  --button-primary-text: #0B1426;
+  --button-primary-hover: #E0B98A;
+  --button-secondary: #223755;
   --button-secondary-text: #FFFFFF;
-  --button-secondary-hover: #5A7B8F;
-  --button-ghost: #213A56;
+  --button-secondary-hover: #29456A;
+  --button-ghost: transparent;
   --button-ghost-text: #FFFFFF;
-  --button-ghost-hover: #2D4A68;
+  --button-ghost-hover: rgba(212, 165, 116, 0.08);
   --button-accent: #93CACA;
-  --button-accent-text: #0F1E3F;
+  --button-accent-text: #0B1426;
   --button-accent-hover: #7BB5B5;
-  --button-disabled: rgba(255, 255, 255, 0.15);
-  --button-disabled-text: rgba(255, 255, 255, 0.45);
+  --button-disabled: rgba(255, 255, 255, 0.10);
+  --button-disabled-text: rgba(255, 255, 255, 0.40);
 
   /* ---------- FORMS & INPUTS ---------- */
-  --input-background: #213A56;
-  --input-border: rgba(255, 255, 255, 0.08);
+  --input-background: #16253D;
+  --input-border: #314A68;
   --input-text: #FFFFFF;
-  --input-placeholder: rgba(255, 255, 255, 0.45);
-  --input-focus-border: #CDAA80;
-  --input-focus-background: #213A56;
+  --input-placeholder: rgba(255, 255, 255, 0.40);
+  --input-focus-border: #D4A574;
+  --input-focus-background: #1E2E4F;
 
   /* ---------- NAVIGATION ---------- */
-  --navigation-default: #0F1E3F;
-  --navigation-default-text: rgba(255, 255, 255, 0.72);
-  --navigation-hover: #213A56;
+  --navigation-default: #16253D;
+  --navigation-default-text: rgba(255, 255, 255, 0.75);
+  --navigation-hover: #1E2E4F;
   --navigation-hover-text: #FFFFFF;
-  --navigation-active: rgba(205, 170, 128, 0.15);
-  --navigation-active-text: #CDAA80;
-  --navigation-badge: #213A56;
-  --navigation-badge-text: rgba(255, 255, 255, 0.72);
-
-  /* ---------- CARDS & PANELS ---------- */
-  --card-background: #213A56;
-  --card-border: rgba(255, 255, 255, 0.08);
-  --card-hover: #2D4A68;
-  --card-active: rgba(205, 170, 128, 0.10);
+  --navigation-active: rgba(212, 165, 116, 0.20);
+  --navigation-active-text: #D4A574;
+  --navigation-badge: #223755;
+  --navigation-badge-text: rgba(255, 255, 255, 0.75);
 
   /* ---------- STATUS & SEMANTIC COLORS ---------- */
-  --status-success: #93CACA;
-  --status-success-light: rgba(147, 202, 202, 0.15);
-  --status-success-text: #93CACA;
-  --status-warning: #CDAA80;
-  --status-warning-light: rgba(205, 170, 128, 0.15);
-  --status-warning-text: #CDAA80;
-  --status-error: #E89B9B;
-  --status-error-light: rgba(232, 155, 155, 0.15);
-  --status-error-text: #E89B9B;
-  --status-info: #6D8FA3;
-  --status-info-light: rgba(109, 143, 163, 0.15);
-  --status-info-text: #6D8FA3;
-  --status-processing: #93CACA;
-  --status-processing-light: rgba(147, 202, 202, 0.15);
-  --status-processing-text: #93CACA;
+  --status-success: #4ECB71;
+  --status-success-light: rgba(78, 203, 113, 0.12);
+  --status-success-text: #4ECB71;
+  --status-warning: #F5A623;
+  --status-warning-light: rgba(245, 166, 35, 0.12);
+  --status-warning-text: #F5A623;
+  --status-error: #E75C5C;
+  --status-error-light: rgba(231, 92, 92, 0.12);
+  --status-error-text: #E75C5C;
+  --status-info: #5BA3D0;
+  --status-info-light: rgba(91, 163, 208, 0.12);
+  --status-info-text: #5BA3D0;
+  --status-processing: #D4A574;
+  --status-processing-light: rgba(212, 165, 116, 0.12);
+  --status-processing-text: #D4A574;
 
   /* ---------- ICONS ---------- */
-  --icon-default: rgba(255, 255, 255, 0.72);
-  --icon-active: #CDAA80;
-  --icon-disabled: rgba(255, 255, 255, 0.25);
-  --icon-inverse: #0F1E3F;
+  --icon-default: rgba(255, 255, 255, 0.70);
+  --icon-active: #D4A574;
+  --icon-disabled: rgba(255, 255, 255, 0.20);
+  --icon-inverse: #0B1426;
 
-  /* ---------- SHADOWS ---------- */
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.25);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45), 0 6px 16px rgba(0, 0, 0, 0.35);
+  /* ---------- SHADOWS — SOFT & SUBTLE ---------- */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.20);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.15);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.20);
+
+  /* ---------- FOCUS RING ---------- */
+  --focus-ring: 0 0 0 3px rgba(212, 165, 116, 0.25);
 
   /* ---------- BRAND / ACCENT COLORS ---------- */
-  --brand-primary: #CDAA80;
-  --brand-primary-text: #0F1E3F;
   --brand-accent: #93CACA;
   --brand-secondary: #6D8FA3;
   --brand-secondary-text: #FFFFFF;
 
   /* ---------- OPACITY / ALPHA OVERLAYS ---------- */
-  --overlay-light: rgba(255, 255, 255, 0.04);
-  --overlay-medium: rgba(255, 255, 255, 0.08);
-  --overlay-dark: rgba(0, 0, 0, 0.45);
-  --overlay-darker: rgba(0, 0, 0, 0.55);
+  --overlay-light: rgba(255, 255, 255, 0.03);
+  --overlay-medium: rgba(255, 255, 255, 0.05);
+  --overlay-dark: rgba(0, 0, 0, 0.40);
+  --overlay-darker: rgba(0, 0, 0, 0.60);
 
   /* ---------- TEMPLATE COLOR PALETTE ---------- */
-  --palette-color1: #CDAA80;
+  --palette-color1: #D4A574;
   --palette-color2: #6D8FA3;
   --palette-color3: #93CACA;
-  --palette-color4: #213A56;
-  --palette-color5: #0F1E3F;
+  --palette-color4: #223755;
+  --palette-color5: #0B1426;
   --palette-color6: #FFFFFF;
 
   /* ---------- UTILITY COLORS ---------- */
   --utility-white: #FFFFFF;
-  --utility-black: #0F1E3F;
+  --utility-black: #0B1426;
 }
 
 /* ============================================================
@@ -448,7 +471,7 @@ input, select, textarea {
   position: relative;
   z-index: 2;
   background: var(--background-secondary);
-  border-right: 1px solid var(--border-default);
+  border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -656,7 +679,7 @@ input, select, textarea {
   background: var(--navigation-active);
   color: var(--navigation-active-text);
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(205, 170, 128, 0.2);
+  box-shadow: none;
 }
 
 .nav-item.active .ni-icon {
@@ -670,7 +693,7 @@ input, select, textarea {
   left: 0;
   top: 50%;
   transform: translateY(-50%);
-  width: 3px;
+  width: 2.5px;
   height: 24px;
   border-radius: 0 2px 2px 0;
   background: var(--navigation-active-text);
@@ -747,8 +770,8 @@ input, select, textarea {
   padding: 0 var(--pad);
   height: 60px;
   flex: none;
-  border-bottom: 1px solid var(--border-default);
-  background: color-mix(in oklab, var(--background-surface) 78%, transparent);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in oklab, var(--background-surface) 92%, transparent);
   backdrop-filter: blur(12px);
   position: relative;
   z-index: 5;
@@ -789,19 +812,19 @@ input, select, textarea {
   place-items: center;
   color: var(--text-secondary);
   border: 1px solid transparent;
-  transition: background .14s, border-color .14s, color .14s, box-shadow .14s;
+  transition: background .15s, border-color .15s, color .15s, transform .15s;
 }
 
 .icon-btn:hover {
   background: var(--background-surface-hover);
   color: var(--text-primary);
   border-color: var(--border-default);
-  box-shadow: 0 2px 6px rgba(15, 30, 63, 0.06);
+  transform: translateY(-1px);
 }
 
 .icon-btn:focus {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(205, 170, 128, 0.15);
+  box-shadow: var(--focus-ring);
 }
 
 .icon-btn:active {
@@ -849,22 +872,25 @@ input, select, textarea {
 .btn-primary {
   background: var(--button-primary);
   color: var(--button-primary-text);
-  box-shadow: 0 4px 12px rgba(147, 202, 202, 0.25);
+  box-shadow: 0 2px 8px rgba(212, 165, 116, 0.20);
+  transition: transform .08s, background .15s, box-shadow .15s;
 }
 
 .btn-primary:hover {
   background: var(--button-primary-hover);
-  box-shadow: 0 6px 16px rgba(147, 202, 202, 0.35);
+  box-shadow: 0 4px 12px rgba(212, 165, 116, 0.30);
+  transform: translateY(-1px);
 }
 
 .btn-primary:focus {
   outline: none;
-  box-shadow: 0 4px 12px rgba(147, 202, 202, 0.25), 0 0 0 3px rgba(147, 202, 202, 0.15);
+  box-shadow: 0 2px 8px rgba(212, 165, 116, 0.20), var(--focus-ring);
 }
 
 .btn-primary:active {
-  background: #6BA1A1;
-  box-shadow: 0 2px 4px rgba(147, 202, 202, 0.25);
+  background: var(--brand-primary-pressed);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.20);
+  transform: translateY(0);
 }
 
 .btn-primary:disabled {
@@ -875,26 +901,27 @@ input, select, textarea {
 
 .btn-ghost {
   background: var(--button-ghost);
-  border-color: var(--border-default);
+  border-color: rgba(212, 165, 116, 0.15);
   color: var(--button-ghost-text);
-  box-shadow: 0 1px 2px rgba(15, 30, 63, 0.04);
+  box-shadow: none;
+  transition: transform .08s, background .15s, border-color .15s;
 }
 
 .btn-ghost:hover {
   background: var(--button-ghost-hover);
-  border-color: var(--border-hover);
-  box-shadow: 0 2px 6px rgba(15, 30, 63, 0.08);
+  border-color: rgba(212, 165, 116, 0.30);
+  transform: translateY(-1px);
 }
 
 .btn-ghost:focus {
   outline: none;
   border-color: var(--border-strong);
-  box-shadow: 0 1px 2px rgba(15, 30, 63, 0.04), 0 0 0 3px rgba(205, 170, 128, 0.15);
+  box-shadow: var(--focus-ring);
 }
 
 .btn-ghost:active {
-  background: #F5F5F5;
-  box-shadow: 0 1px 2px rgba(15, 30, 63, 0.04);
+  background: rgba(212, 165, 116, 0.12);
+  transform: translateY(0);
 }
 
 .btn-ghost:disabled {
@@ -980,28 +1007,30 @@ input, select, textarea {
 }
 
 /* ============================================================
-   CARDS & CONTAINERS
+   CARDS & CONTAINERS — REFINED ELEVATION
    ============================================================ */
 .card {
   background: var(--card-background);
   border: 1px solid var(--card-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
-}
-
-.card {
-  transition: border-color 200ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 200ms cubic-bezier(0.4, 0, 0.2, 1), background-color 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition:
+    border-color 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .card:hover {
   border-color: var(--border-hover);
-  box-shadow: var(--shadow-md);
   background: var(--card-hover);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
 }
 
 .card:focus-within {
   border-color: var(--border-strong);
-  box-shadow: var(--shadow-md), 0 0 0 2px rgba(205, 170, 128, 0.1);
+  box-shadow: var(--shadow-md), var(--focus-ring);
 }
 
 /* Form Input Styling */
@@ -1059,7 +1088,7 @@ textarea:focus {
   outline: none;
   background: var(--input-focus-background);
   border-color: var(--input-focus-border);
-  box-shadow: 0 0 0 3px rgba(205, 170, 128, 0.15);
+  box-shadow: var(--focus-ring);
 }
 
 input[type="text"]::placeholder,
