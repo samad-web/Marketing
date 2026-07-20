@@ -1525,6 +1525,9 @@ a:focus:not(:focus-visible) {
     --pad: 24px;
     --gap: 16px;
   }
+  .app {
+    grid-template-columns: var(--sidebar-w) 1fr;
+  }
   .sidebar {
     --sidebar-w: 256px;
   }
