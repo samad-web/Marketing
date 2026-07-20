@@ -3,6 +3,7 @@ import { useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { FormatGrid } from '../components/FormatGrid';
+import { AIAssistantSidebar } from '../components/AIAssistantSidebar';
 import { Page, PageHead, Card } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { Empty, Loading, ErrorState } from '../components/Async';
@@ -141,9 +142,11 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
         </Card>
       )}
 
-      <div className="two-col-layout">
-        {/* ---- left: prompt + options ---- */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 'var(--gap)', alignItems: 'start' }}>
+        {/* ---- left: main layout ---- */}
+        <div className="two-col-layout">
+          {/* ---- left: prompt + options ---- */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
           <Card title="Prompt" sub="Describe the whole poster -- text, style, colours, mood"
             right={<button className="btn btn-ghost btn-sm" onClick={() => setImporting(true)}><Icon name="sheet" size={14} />Import from Sheet</button>}>
             <textarea autoFocus value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={5}
@@ -233,6 +236,12 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
             </div>
           )}
         </Card>
+        </div>
+
+        {/* ---- right: AI Assistant ---- */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
+          <AIAssistantSidebar />
+        </div>
       </div>
 
       {importing && (
