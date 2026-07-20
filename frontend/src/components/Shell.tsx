@@ -16,19 +16,19 @@ function initials(name: string) {
 const NAV_GROUPS = [
   {
     group: 'Workspace',
-    items: NAV.slice(0, 2), // Dashboard, Overview
+    items: NAV.slice(0, 3), // Dashboard, Overview, Marketing Workspace
   },
   {
     group: 'Create',
-    items: NAV.slice(2, 5), // AI Studio, Inspirations, Generate
+    items: NAV.slice(3, 6), // Campaigns, AI Studio, Inspirations
   },
   {
     group: 'Content',
-    items: NAV.slice(5, 10), // Posters, Templates, Sheet, Schedule, Logs
+    items: NAV.slice(6, 11), // Generate, Posters, Templates, Sheet, Schedule
   },
   {
     group: 'Administration',
-    items: NAV.slice(10), // Settings
+    items: NAV.slice(11), // Settings, Logs
   },
 ];
 
