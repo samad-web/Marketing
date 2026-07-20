@@ -3,6 +3,17 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      screens: {
+        'xs': '0px',
+        'sm': '375px',
+        'md': '640px',
+        'tablet': '768px',
+        'lg': '960px',
+        'xl': '1024px',
+        'desktop': '1280px',
+        'xl-desktop': '1440px',
+        '2xl-desktop': '1920px',
+      },
       // Bridge the design-token CSS variables into Tailwind utilities.
       colors: {
         paper: 'var(--paper)',

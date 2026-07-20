@@ -1442,35 +1442,337 @@ a:focus:not(:focus-visible) {
 }
 
 /* ============================================================
-   RESPONSIVE NAVIGATION — Tablet
+   RESPONSIVE DESIGN SYSTEM — Mobile-First Breakpoints
    ============================================================ */
-@media (max-width: 1024px) {
+
+/* Base Mobile (320px+) */
+@media (min-width: 0px) {
+  :root {
+    --current-breakpoint: 'xs';
+  }
+}
+
+/* Small Devices (375px+) */
+@media (min-width: 375px) {
+  :root {
+    --current-breakpoint: 'sm';
+  }
+  html {
+    font-size: 15px;
+  }
+}
+
+/* Tablet Landscape / Large Phone (640px+) — EXISTING */
+@media (min-width: 640px) {
+  :root {
+    --current-breakpoint: 'md';
+  }
+  html {
+    font-size: 16px;
+  }
+  .app {
+    grid-template-columns: 1fr;
+  }
   .sidebar {
-    --sidebar-w: 240px;
+    position: relative;
   }
+}
 
+/* Tablet Portrait (768px+) — NEW */
+@media (min-width: 768px) {
+  :root {
+    --current-breakpoint: 'tablet';
+    --pad: 20px;
+    --gap: 14px;
+  }
+  .sidebar {
+    --sidebar-w: 260px;
+  }
+  .topbar {
+    padding: 0 20px;
+    gap: 14px;
+  }
+  .btn-sm {
+    padding: 0 14px;
+    height: 40px;
+  }
+  .page-title {
+    font-size: 24px;
+  }
+  .scroll-area {
+    padding: 20px;
+  }
+}
+
+/* Standard Tablets (960px+) — NEW */
+@media (min-width: 960px) {
+  :root {
+    --current-breakpoint: 'sm-desktop';
+  }
+  .sidebar {
+    --sidebar-w: 280px;
+  }
+  .topbar {
+    gap: 20px;
+    padding: 0 24px;
+  }
+}
+
+/* Desktop Small (1024px+) — EXISTING */
+@media (min-width: 1024px) {
+  :root {
+    --current-breakpoint: 'md-desktop';
+    --pad: 24px;
+    --gap: 16px;
+  }
+  .sidebar {
+    --sidebar-w: 256px;
+  }
   .nav-item .ni-label {
-    display: none;
+    display: inline;
   }
-
   .nav-item {
-    justify-content: center;
-    padding: 10px 8px;
+    justify-content: flex-start;
+    padding: 10px 12px;
   }
-
   .nav-label {
-    display: none;
+    display: block;
   }
-
   .nav-group-header {
-    padding: 0 8px;
-    margin-bottom: 0;
+    padding: 12px 10px 6px;
+    margin-bottom: 8px;
+  }
+  .page-title {
+    font-size: 28px;
+  }
+}
+
+/* Desktop Standard (1280px+) — NEW */
+@media (min-width: 1280px) {
+  :root {
+    --current-breakpoint: 'lg-desktop';
+  }
+  .scroll-area {
+    padding: 32px;
+  }
+  .topbar {
+    padding: 0 32px;
+  }
+}
+
+/* Desktop Large (1440px+) — NEW */
+@media (min-width: 1440px) {
+  :root {
+    --current-breakpoint: 'xl-desktop';
+    --pad: 32px;
+  }
+  .topbar {
+    padding: 0 32px;
+    gap: 20px;
+  }
+  .scroll-area {
+    padding: 40px;
+  }
+  .page-title {
+    font-size: 32px;
+  }
+}
+
+/* Desktop XL / Ultra-Wide (1920px+) — NEW */
+@media (min-width: 1920px) {
+  :root {
+    --current-breakpoint: '2xl-desktop';
+  }
+  .scroll-area {
+    max-width: 1600px;
+    margin: 0 auto;
   }
 }
 
 /* ============================================================
-   RESPONSIVE NAVIGATION — Mobile
+   RESPONSIVE TOUCH TARGETS & BUTTONS
    ============================================================ */
+
+/* Critical: All buttons/icons must meet WCAG AAA 44×44px minimum */
+.btn {
+  min-width: var(--touch-target-sm);
+  min-height: 44px;
+}
+
+.btn-sm {
+  min-width: auto;
+  min-height: 40px;
+}
+
+.icon-btn {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+
+.icon-btn:disabled {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+
+/* Checkbox touch targets */
+input[type="checkbox"],
+input[type="radio"] {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  cursor: pointer;
+}
+
+label[data-checkbox] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--touch-target);
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+/* ============================================================
+   RESPONSIVE TYPOGRAPHY SCALING
+   ============================================================ */
+
+@media (max-width: 640px) {
+  body {
+    font-size: 14px;
+    line-height: var(--line-height-normal);
+  }
+  h1 { font-size: 24px; line-height: var(--line-height-tight); }
+  h2 { font-size: 20px; line-height: var(--line-height-tight); }
+  h3 { font-size: 18px; line-height: var(--line-height-normal); }
+  .page-description { font-size: 13px; }
+}
+
+@media (min-width: 641px) and (max-width: 1023px) {
+  h1 { font-size: 26px; }
+  h2 { font-size: 22px; }
+  h3 { font-size: 20px; }
+}
+
+/* ============================================================
+   RESPONSIVE FORM INPUTS
+   ============================================================ */
+
+/* Mobile: Larger inputs for easy tapping */
+@media (max-width: 640px) {
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="search"],
+  input[type="number"],
+  input[type="url"],
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  select,
+  textarea {
+    height: 48px;
+    font-size: 16px; /* Prevents iOS zoom */
+    padding: 12px 14px;
+  }
+  textarea {
+    height: auto;
+    min-height: 48px;
+  }
+}
+
+@media (min-width: 641px) {
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="search"],
+  input[type="number"],
+  input[type="url"],
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  select {
+    height: 40px;
+    font-size: 14px;
+    padding: 10px 12px;
+  }
+}
+
+/* ============================================================
+   RESPONSIVE CARD PADDING
+   ============================================================ */
+
+@media (max-width: 640px) {
+  .card {
+    padding: 16px;
+    max-width: calc(100vw - 32px);
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1023px) {
+  .card {
+    padding: 20px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .card {
+    padding: 24px;
+  }
+}
+
+/* ============================================================
+   RESPONSIVE CONFIG LAYOUTS (Generate, AiStudio, Inspirations)
+   ============================================================ */
+
+/* Desktop: Side-by-side layout */
+.config-grid {
+  display: grid;
+  grid-template-columns: minmax(380px, 440px) 1fr;
+  gap: var(--gap);
+  flex: 1;
+  min-height: 0;
+}
+
+/* Tablet (768px): Stack vertically */
+@media (max-width: 768px) {
+  .config-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Two-column responsive grids */
+.two-col-layout {
+  display: grid;
+  grid-template-columns: minmax(360px, 460px) 1fr;
+  gap: var(--gap);
+  align-items: start;
+}
+
+@media (max-width: 768px) {
+  .two-col-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Edit panel responsive layout */
+.edit-panel-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) 1fr;
+  gap: var(--gap);
+  align-items: start;
+}
+
+@media (max-width: 768px) {
+  .edit-panel-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================
+   RESPONSIVE MOBILE NAVIGATION
+   ============================================================ */
+
 @media (max-width: 640px) {
   .app {
     grid-template-columns: 1fr;
