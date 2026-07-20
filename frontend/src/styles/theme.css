@@ -1770,6 +1770,56 @@ label[data-checkbox] {
 }
 
 /* ============================================================
+   RESPONSIVE MODALS & DIALOGS
+   ============================================================ */
+
+.modal-content {
+  width: min(460px, 90vw);
+  max-width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: clamp(16px, 5vw, 28px);
+}
+
+@media (max-width: 640px) {
+  .modal-content {
+    width: 100%;
+    max-height: calc(100vh - 32px);
+    padding: 16px;
+  }
+}
+
+/* ============================================================
+   RESPONSIVE TOASTS & NOTIFICATIONS
+   ============================================================ */
+
+.toast-container {
+  position: fixed;
+  right: max(16px, 2vw);
+  bottom: max(16px, 2vw);
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.toast {
+  width: clamp(280px, 90vw, 400px);
+  pointer-events: auto;
+}
+
+@media (max-width: 640px) {
+  .toast-container {
+    left: 16px;
+    right: 16px;
+  }
+  .toast {
+    width: 100%;
+  }
+}
+
+/* ============================================================
    RESPONSIVE MOBILE NAVIGATION
    ============================================================ */
 
@@ -1816,6 +1866,115 @@ label[data-checkbox] {
 
   .page-title {
     font-size: 20px;
+  }
+}
+
+/* ============================================================
+   RESPONSIVE UTILITY CLASSES
+   ============================================================ */
+
+/* Responsive Grid Utilities */
+.grid-auto-fill {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: var(--gap);
+}
+
+@media (max-width: 768px) {
+  .grid-auto-fill {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: calc(var(--gap) * 0.75);
+  }
+}
+
+@media (max-width: 640px) {
+  .grid-auto-fill {
+    grid-template-columns: 1fr;
+    gap: var(--gap);
+  }
+}
+
+/* Responsive Flex Utilities */
+.flex-responsive {
+  display: flex;
+  flex-direction: row;
+  gap: var(--gap);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .flex-responsive {
+    flex-direction: column;
+  }
+}
+
+/* Responsive Text Utilities */
+.text-mobile { font-size: 14px; }
+.text-tablet { font-size: 16px; }
+.text-desktop { font-size: 18px; }
+
+@media (min-width: 641px) {
+  .text-mobile { font-size: 15px; }
+}
+
+@media (min-width: 769px) {
+  .text-mobile { font-size: 16px; }
+}
+
+/* Responsive Padding Utilities */
+.p-responsive {
+  padding: var(--pad);
+}
+
+.p-responsive-x {
+  padding-left: var(--pad);
+  padding-right: var(--pad);
+}
+
+.p-responsive-y {
+  padding-top: var(--pad);
+  padding-bottom: var(--pad);
+}
+
+/* Responsive Width Utilities */
+.w-full-mobile {
+  width: 100%;
+}
+
+@media (min-width: 641px) {
+  .w-full-mobile {
+    width: auto;
+  }
+}
+
+/* Responsive Display Utilities */
+.hide-mobile {
+  display: none;
+}
+
+@media (min-width: 641px) {
+  .hide-mobile {
+    display: block;
+  }
+}
+
+.hide-tablet {
+  display: block;
+}
+
+@media (max-width: 1023px) and (min-width: 641px) {
+  .hide-tablet {
+    display: none;
+  }
+}
+
+.hide-desktop {
+  display: block;
+}
+
+@media (min-width: 1024px) {
+  .hide-desktop {
+    display: none;
   }
 }
 
