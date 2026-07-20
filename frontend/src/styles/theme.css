@@ -198,7 +198,16 @@
   --border-strong: #D4A574;
   --border-hover: rgba(212, 165, 116, 0.25);
 
-  /* ---------- PRIMARY GOLD ACCENT SYSTEM ---------- */
+  /* ---------- BRAND ACCENT SYSTEM (Warm Sand) ---------- */
+  /* Used strategically for AI, premium, achievements, recommendations */
+  --brand-accent-primary: #D4A574;
+  --brand-accent-hover: #E0B98A;
+  --brand-accent-pressed: #C7925E;
+  --brand-accent-soft: rgba(212, 165, 116, 0.08);
+  --brand-accent-border: rgba(212, 165, 116, 0.25);
+  --brand-accent-glow: rgba(212, 165, 116, 0.15);
+
+  /* Legacy names for compatibility */
   --brand-primary: #D4A574;
   --brand-primary-text: #0B1426;
   --brand-primary-hover: #E0B98A;
@@ -230,12 +239,13 @@
   --input-focus-background: #1E2E4F;
 
   /* ---------- NAVIGATION ---------- */
+  /* Navigation uses blue accent (calm, professional) */
   --navigation-default: #16253D;
   --navigation-default-text: rgba(255, 255, 255, 0.75);
   --navigation-hover: #1E2E4F;
   --navigation-hover-text: #FFFFFF;
-  --navigation-active: rgba(212, 165, 116, 0.20);
-  --navigation-active-text: #D4A574;
+  --navigation-active: rgba(91, 163, 208, 0.15);
+  --navigation-active-text: #5BA3D0;
   --navigation-badge: #223755;
   --navigation-badge-text: rgba(255, 255, 255, 0.75);
 
@@ -255,10 +265,14 @@
   --status-processing: #D4A574;
   --status-processing-light: rgba(212, 165, 116, 0.12);
   --status-processing-text: #D4A574;
+  --status-ai: #D4A574;
+  --status-ai-light: rgba(212, 165, 116, 0.12);
+  --status-ai-text: #D4A574;
 
   /* ---------- ICONS ---------- */
   --icon-default: rgba(255, 255, 255, 0.70);
-  --icon-active: #D4A574;
+  --icon-active: #5BA3D0;
+  --icon-active-ai: #D4A574;
   --icon-disabled: rgba(255, 255, 255, 0.20);
   --icon-inverse: #0B1426;
 
@@ -1004,6 +1018,98 @@ input, select, textarea {
   font-weight: 600;
   font-family: var(--font-mono);
   letter-spacing: -.01em;
+}
+
+/* ============================================================
+   BRAND ACCENT UTILITIES (Warm Sand) — AI, Premium, Achievement
+   ============================================================ */
+
+/* AI Badge — warm sand with soft background */
+.badge-ai {
+  background: var(--brand-accent-soft);
+  border: 1px solid var(--brand-accent-border);
+  color: var(--brand-accent-primary);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+/* AI Icon — standalone warm sand icon */
+.icon-ai {
+  color: var(--brand-accent-primary);
+  transition: color 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.icon-ai:hover {
+  color: var(--brand-accent-hover);
+}
+
+/* AI Button — warm sand primary action (selective use) */
+.btn-ai {
+  background: var(--brand-accent-primary);
+  color: var(--text-inverse);
+  box-shadow: 0 2px 8px rgba(212, 165, 116, 0.20);
+  font-weight: 600;
+  transition: transform .08s, background .15s, box-shadow .15s;
+}
+
+.btn-ai:hover {
+  background: var(--brand-accent-hover);
+  box-shadow: 0 4px 12px rgba(212, 165, 116, 0.30);
+  transform: translateY(-1px);
+}
+
+.btn-ai:focus {
+  outline: none;
+  box-shadow: 0 2px 8px rgba(212, 165, 116, 0.20), var(--focus-ring);
+}
+
+.btn-ai:active {
+  background: var(--brand-accent-pressed);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.20);
+  transform: translateY(0);
+}
+
+/* Progress bar with warm sand fill */
+.progress-ai {
+  background: var(--background-surface-hover);
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.progress-ai-fill {
+  background: var(--brand-accent-primary);
+  height: 100%;
+  border-radius: 3px;
+  transition: width 500ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Quality score highlight */
+.quality-score-ai {
+  color: var(--brand-accent-primary);
+  font-weight: 700;
+  font-size: 28px;
+}
+
+/* KPI highlight with warm sand */
+.kpi-highlight {
+  color: var(--brand-accent-primary);
+  font-weight: 700;
+}
+
+/* Recommendation badge */
+.badge-recommended {
+  background: var(--brand-accent-soft);
+  border: 1px solid var(--brand-accent-border);
+  color: var(--brand-accent-primary);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 /* ============================================================
