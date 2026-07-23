@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { hashPassword } from '../src/lib/auth.js';
 import { env } from '../src/config/env.js';
+import { PresetService } from '../src/services/ai/preset.service.js';
 import type { SafeZone, TemplateLayer } from '@poster/shared';
 
 const prisma = new PrismaClient();
@@ -110,8 +111,12 @@ async function main() {
     }
   }
 
+  // AI Presets (styles and compositions)
+  const presetService = new PresetService();
+  await presetService.seedPresets();
+
   // eslint-disable-next-line no-console
-  console.log('Seed complete:', { formats: formats.length, clients: clientDefs.length });
+  console.log('Seed complete:', { formats: formats.length, clients: clientDefs.length, presets: 'seeded' });
 }
 
 main()

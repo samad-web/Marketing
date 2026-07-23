@@ -103,7 +103,7 @@ export const posterSetRepo = {
   ) =>
     prisma.posterSet.upsert({
       where: { clientId_sourceRowHash: { clientId, sourceRowHash } },
-      create: { ...data, clientId, sourceRowHash },
+      create: { ...data, clientId, sourceRowHash } as Prisma.PosterSetCreateInput,
       update: { ...data },
     }),
   create: (data: Prisma.PosterSetCreateInput) => prisma.posterSet.create({ data }),

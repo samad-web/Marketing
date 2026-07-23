@@ -465,20 +465,22 @@ export async function runAiGeneration(input: AiGenerateInput): Promise<{ setId: 
   if (!template) {
     // Create minimal template for AI generation
     const { createVersion } = await import('./template-version.service.js');
-    template = await templateRepo.create({
+    const newTemplate = await templateRepo.create({
       client: { connect: { id: client.id } },
       name: 'AI',
     });
     // Create Version 1 for the new template
-    const versionId = await createVersion({
-      templateId: template.id,
+    await createVersion({
+      templateId: newTemplate.id,
       description: 'AI template v1',
       createdBy: 'system',
     });
-    template = await templateRepo.byId(template.id);
+    const fetchedTemplate = await templateRepo.byId(newTemplate.id);
+    if (!fetchedTemplate) throw new Error('Failed to fetch created template');
+    template = fetchedTemplate;
   }
 
-  if (!template?.currentVersion) {
+  if (!template || !template.currentVersion) {
     throw new Error(`Template ${template?.id} has no versions`);
   }
 
@@ -609,13 +611,26 @@ export async function runInspirationGeneration(
   // PosterSet requires a template FK; reuse the client's first template or make a
   // minimal placeholder (the image engine is bypassed for AI/inspiration runs).
   const templates = await templateRepo.listByClient(client.id);
-  const template = templates[0] ?? await templateRepo.create({
-    client: { connect: { id: client.id } },
-    name: 'Inspiration',
-    safeZoneJson: { top: 7, right: 7, bottom: 7, left: 7 } as never,
-    layersJson: [] as never,
-    defaultFormats: [],
-  });
+  let template = templates[0];
+  if (!template) {
+    const newTemplate = await templateRepo.create({
+      client: { connect: { id: client.id } },
+      name: 'Inspiration',
+      versions: {
+        create: {
+          versionNumber: 1,
+          safeZoneJson: { top: 7, right: 7, bottom: 7, left: 7 },
+          layersJson: [],
+          defaultFormats: [],
+        },
+      },
+    });
+    // Fetch the template with currentVersion included
+    const fetchedTemplate = await templateRepo.byId(newTemplate.id);
+    if (!fetchedTemplate) throw new Error('Failed to fetch created template');
+    template = fetchedTemplate;
+  }
+  if (!template) throw new Error('Failed to create or fetch template');
 
   progressBus.publish(client.id, { type: 'queued', rows: 1 });
 
@@ -696,6 +711,8 @@ export async function runInspirationGeneration(
  * Regenerates missing/failed formats, clears renderErrors on success.
  */
 export async function retryFailedFormats(input: RetryFailedFormatsInput): Promise<{ posters: number }> {
+  if (!input.posterSetId) throw new Error('posterSetId is required for retry operation');
+
   const client = await clientRepo.byId(input.clientId);
   if (!client) throw new Error(`Client ${input.clientId} not found`);
 
@@ -708,6 +725,7 @@ export async function retryFailedFormats(input: RetryFailedFormatsInput): Promis
   // Use the ORIGINAL template version that created this set (for consistency)
   // In future, we can add an option to use current version for "fresh branding"
   const { getVersion } = await import('./template-version.service.js');
+  if (!set.templateVersionId) throw new Error('PosterSet has no templateVersionId');
   const templateVersion = await getVersion(set.templateVersionId);
 
   const formats = await formatRepo.byIds(input.formatIds);

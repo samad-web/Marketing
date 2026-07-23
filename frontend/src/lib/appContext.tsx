@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
-import { Api, getToken, setToken, type AuthUser, type ClientDTO } from './api';
+import { api, getToken, setToken, clearToken, type AuthUser, type ClientDTO } from './api';
 
 export interface Toast {
   id: number;
@@ -44,11 +44,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [theme]);
 
   const loadClients = useCallback(async () => {
-    const list = await Api.clients();
+    const list = await api.clients();
     setClients(list);
-    setClient((cur) => {
+    setClient((cur: ClientDTO | null) => {
       const saved = localStorage.getItem('ps_client');
-      return list.find((c) => c.id === (cur?.id ?? saved)) ?? list[0] ?? null;
+      return list.find((c: ClientDTO) => c.id === (cur?.id ?? saved)) ?? list[0] ?? null;
     });
   }, []);
 
@@ -57,11 +57,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (async () => {
       if (!getToken()) { setReady(true); return; }
       try {
-        const me = await Api.me();
+        const me = await api.me();
         setUser(me);
         await loadClients();
       } catch {
-        setToken(null);
+        clearToken();
       } finally {
         setReady(true);
       }
@@ -75,7 +75,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [loadClients]);
 
   const logout = useCallback(() => {
-    setToken(null);
+    clearToken();
     setUser(null);
     setClients([]);
     setClient(null);

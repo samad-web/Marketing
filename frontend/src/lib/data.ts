@@ -25,18 +25,13 @@ export interface Campaign {
 export interface NavItem { id: string; label: string; icon: string; badge?: string; }
 export const NAV: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
-  { id: 'overview', label: 'Overview', icon: 'users' },
-  { id: 'workspace', label: 'Marketing Workspace', icon: 'lightbulb' },
-  { id: 'campaigns', label: 'Campaigns', icon: 'briefcase' },
   { id: 'ai', label: 'AI Studio', icon: 'sparkles' },
-  { id: 'inspirations', label: 'Inspirations', icon: 'folder' },
   { id: 'generate', label: 'Generate', icon: 'bolt' },
   { id: 'posters', label: 'Posters', icon: 'images' },
   { id: 'templates', label: 'Templates', icon: 'layers' },
   { id: 'sheet', label: 'Sheet', icon: 'sheet' },
   { id: 'schedule', label: 'Schedule', icon: 'calendar' },
   { id: 'settings', label: 'Settings', icon: 'cog' },
-  { id: 'logs', label: 'Logs', icon: 'list' },
 ];
 
 /**

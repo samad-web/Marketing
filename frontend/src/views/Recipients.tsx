@@ -4,7 +4,7 @@ import { Page, PageHead, Toolbar, SearchBox, Segmented, Toggle, Avatar, thS, tdS
 import { AsyncBoundary, Empty } from '../components/Async';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
-import { Api, type RecipientDTO } from '../lib/api';
+import { api, type RecipientDTO } from '../lib/api';
 import { clientColor } from '../lib/data';
 
 function fmtDate(iso: string | null) {
@@ -41,7 +41,7 @@ export default function RecipientsView() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', groupTag: '' });
   const fileRef = useRef<HTMLInputElement>(null);
-  const recipients = useAsync(() => Api.recipients(client!.id), [client?.id]);
+  const recipients = useAsync(() => api.recipients(client!.id), [client?.id]);
 
   if (!client) return <Empty label="Create a client to get started." />;
   const selCount = Object.values(sel).filter(Boolean).length;
@@ -53,14 +53,14 @@ export default function RecipientsView() {
   })();
 
   const toggleActive = async (r: RecipientDTO) => {
-    await Api.updateRecipient(client.id, r.id, { active: !r.active });
+    await api.updateRecipient(client.id, r.id, { active: !r.active });
     recipients.refetch();
   };
   const onFile = async (file: File) => {
     const { rows, skipped } = parseCsv(await file.text());
     if (!rows.length) { toast('No valid rows found — each needs a name and a 10-digit mobile number'); return; }
     try {
-      await Api.bulkRecipients(client.id, rows);
+      await api.bulkRecipients(client.id, rows);
       toast(`Imported ${rows.length} recipients${skipped ? ` · ${skipped} skipped (invalid mobile number)` : ''}`);
       recipients.refetch();
     } catch (e) {
@@ -71,7 +71,7 @@ export default function RecipientsView() {
   const addRecipient = async () => {
     if (!form.name || !phoneOk) return;
     try {
-      await Api.createRecipient(client.id, { name: form.name, phone: form.phone, groupTag: form.groupTag || undefined });
+      await api.createRecipient(client.id, { name: form.name, phone: form.phone, groupTag: form.groupTag || undefined });
       setForm({ name: '', phone: '', groupTag: '' }); setAdding(false);
       recipients.refetch();
     } catch (e) {
@@ -80,7 +80,7 @@ export default function RecipientsView() {
   };
   const deleteSelected = async () => {
     const ids = Object.entries(sel).filter(([, v]) => v).map(([k]) => k);
-    await Promise.all(ids.map((id) => Api.deleteRecipient(client.id, id)));
+    await Promise.all(ids.map((id) => api.deleteRecipient(client.id, id)));
     setSel({}); recipients.refetch();
   };
 
@@ -159,7 +159,7 @@ export default function RecipientsView() {
                       <td style={tdS()}>{r.groupTag ? <span className="pill" style={{ background: `color-mix(in oklab, ${clientColor(r.groupTag)} 14%, transparent)`, color: clientColor(r.groupTag) }}>{r.groupTag}</span> : <span style={{ color: 'var(--ink-3)' }}>—</span>}</td>
                       <td style={tdS()}><span style={{ color: 'var(--ink-3)', fontFamily: 'var(--font-mono)', fontSize: 12 }}>{fmtDate(r.lastSentAt)}</span></td>
                       <td style={{ ...tdS(), textAlign: 'center' }}><Toggle on={r.active} onClick={() => toggleActive(r)} /></td>
-                      <td style={tdS()}><button className="icon-btn" style={{ width: 30, height: 30 }} onClick={async () => { await Api.deleteRecipient(client.id, r.id); recipients.refetch(); }} title="Delete"><Icon name="x" size={15} /></button></td>
+                      <td style={tdS()}><button className="icon-btn" style={{ width: 30, height: 30 }} onClick={async () => { await api.deleteRecipient(client.id, r.id); recipients.refetch(); }} title="Delete"><Icon name="x" size={15} /></button></td>
                     </tr>
                   ))}
                 </tbody>

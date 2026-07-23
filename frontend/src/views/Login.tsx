@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
-import { Api } from '../lib/api';
+import { api } from '../lib/api';
 import { extractError } from '../lib/useAsync';
 import { useApp } from '../lib/appContext';
 
@@ -22,7 +22,7 @@ export default function Login() {
     setBusy(true);
     setError('');
     try {
-      const { token, user: u } = await Api.login(email, password);
+      const { token, user: u } = await api.login(email, password);
       login(token, u);
       navigate('/posters', { replace: true });
     } catch (err) {

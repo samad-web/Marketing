@@ -5,7 +5,7 @@ import { progressBus } from '../lib/events.js';
 import { renderPoster } from '../services/image.service.js';
 import { styleForTemplate, runAiGeneration, runInspirationGeneration } from '../services/generate.service.js';
 import { aiConfigured } from '../services/ai-image.service.js';
-import { formatRepo, clientRepo, templateRepo } from '../repositories/index.js';
+import { formatRepo, clientRepo, templateRepo, posterSetRepo } from '../repositories/index.js';
 import { badRequest, notFound, serviceUnavailable, conflict } from '../lib/errors.js';
 import { withDeadline } from '../lib/timeout.js';
 import { tryAcquireLock, releaseLock } from '../lib/distributed-lock.js';

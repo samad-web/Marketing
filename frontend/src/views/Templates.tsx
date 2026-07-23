@@ -8,7 +8,7 @@ import { EmptyState } from '../components/EmptyState';
 import { SkeletonCard } from '../components/Skeleton';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
-import { Api, type TemplateDTO, type TemplateLayer } from '../lib/api';
+import { api, type TemplateDTO, type TemplateLayer } from '../lib/api';
 import { SAMPLE, styleForTemplate } from '../lib/data';
 
 interface EditorLayer { id: string; type: 'text' | 'image' | 'button'; label: string; x: number; y: number; w: number; h: number; color: string; font: 'Display' | 'UI' | 'Mono'; size: number; source?: string; }
@@ -33,8 +33,8 @@ function fontFamily(kind: EditorLayer['font']): string {
 }
 function toEditor(layers: TemplateLayer[]): EditorLayer[] {
   return layers.map((l, i) => ({
-    id: l.source || `${l.type}-${i}`, type: l.type, label: l.source || l.type,
-    x: l.xPct, y: l.yPct, w: l.wPct, h: l.hPct, color: l.color || '#E6197C', font: fontKind(l.font), size: l.size ?? 30, source: l.source,
+    id: l.source || `${l.type}-${i}`, type: l.type as 'text' | 'image' | 'button', label: l.source || l.type,
+    x: l.xPct ?? 0, y: l.yPct ?? 0, w: l.wPct ?? 100, h: l.hPct ?? 100, color: l.color || '#E6197C', font: fontKind(l.font), size: l.size ?? 30, source: l.source,
   }));
 }
 function toApi(layers: EditorLayer[]): TemplateLayer[] {
@@ -46,7 +46,7 @@ function toApi(layers: EditorLayer[]): TemplateLayer[] {
 
 export default function TemplatesView() {
   const { client, toast } = useApp();
-  const templates = useAsync(() => Api.templates(client!.id), [client?.id], { key: `templates:${client?.id}` });
+  const templates = useAsync(() => api.templates(client!.id), [client?.id], { key: `templates:${client?.id}` });
   const [editing, setEditing] = useState<TemplateDTO | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -95,7 +95,7 @@ export default function TemplatesView() {
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15 }}>{t.name}</div>
-                  <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{t.currentVersion?.layersJson?.length ?? 0} layers · {t.currentVersion?.defaultFormats?.length ?? 0} default formats</div>
+                  <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{t.currentVersion?.layers?.length ?? 0} layers · {t.currentVersion?.defaultFormats?.length ?? 0} default formats</div>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button className="btn btn-primary btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setEditing(t)}><Icon name="layers" size={13} />Edit</button>
@@ -132,7 +132,7 @@ function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; on
         { type: 'text', xPct: 5, yPct: 88, wPct: 90, hPct: 10, anchor: 'top-left', font: 'Hanken Grotesk', size: 16, color: '#ffffff', source: 'description' },
       ];
 
-      const response = await Api.createTemplate(clientId, {
+      const response = await api.createTemplate(clientId, {
         name,
         layersJson: defaultLayers,
         defaultFormats: formats,
@@ -297,7 +297,7 @@ function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; on
 }
 
 function TemplateEditor({ clientId, template, onBack, toast }: { clientId: string; template: TemplateDTO; onBack: () => void; toast: (m: string, opts?: any) => void }) {
-  const [layers, setLayers] = useState<EditorLayer[]>(() => toEditor(template.currentVersion?.layersJson ?? []));
+  const [layers, setLayers] = useState<EditorLayer[]>(() => toEditor(template.currentVersion?.layers ?? []));
   const [selId, setSelId] = useState<string>('');
   const [ratioIdx, setRatioIdx] = useState(0);
   const [safe, setSafe] = useState(true);
@@ -329,7 +329,7 @@ function TemplateEditor({ clientId, template, onBack, toast }: { clientId: strin
 
   const save = async () => {
     try {
-      await Api.updateTemplate(clientId, template.id, { name, layers: toApi(layers), safeZone: template.currentVersion?.safeZoneJson ?? { top: 7, right: 7, bottom: 7, left: 7 }, defaultFormats: template.currentVersion?.defaultFormats ?? [] });
+      await api.updateTemplate(clientId, template.id, { name, layers: toApi(layers), safeZone: template.currentVersion?.safeZoneJson ?? { top: 7, right: 7, bottom: 7, left: 7 }, defaultFormats: template.currentVersion?.defaultFormats ?? [] });
       toast('Template saved successfully', { type: 'success' });
       onBack();
     } catch (err) {

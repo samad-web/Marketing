@@ -38,6 +38,8 @@ export interface GenerateJobData {
   waFormatId?: string;
   mode?: 'template' | 'ai';
   prompt?: string;
+  posterSetId?: string; // For retry-formats jobs
+  parameters?: any; // For bulk generation jobs
 }
 
 export interface DispatchJobData {

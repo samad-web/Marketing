@@ -7,10 +7,11 @@ import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
-import { Api, subscribeProgress, type SheetEntryDTO, type Frequency } from '../lib/api';
+import { api, subscribeProgress, type SheetEntryDTO, type Frequency } from '../lib/api';
 import { extractError } from '../lib/useAsync';
 import { PhoneInput } from '../components/PhoneInput';
 import { BrandKitTab } from '../components/BrandKitTab';
+import { BrandProfileSection } from '../components/ai/BrandProfileSection';
 import { SHEET_SCHEMA, SHEET_STARTER } from '../lib/data';
 
 function fmtDateTime(iso: string | null) {
@@ -24,8 +25,8 @@ const fieldStyle: React.CSSProperties = { width: '100%', height: 40, padding: '0
 function GenerateRowModal({ entry, clientId, onClose, onDone }: {
   entry: SheetEntryDTO; clientId: string; onClose: () => void; onDone: (msg: string) => void;
 }) {
-  const templates = useAsync(() => Api.templates(clientId), [clientId], { key: `templates:${clientId}` });
-  const formats = useAsync(() => Api.formats(), [], { key: 'formats' });
+  const templates = useAsync(() => api.templates(clientId), [clientId], { key: `templates:${clientId}` });
+  const formats = useAsync(() => api.formats(), [], { key: 'formats' });
   const [templateId, setTemplateId] = useState('');
   const [sel, setSel] = useState<string[]>([]);
   const [freq, setFreq] = useState<Frequency>('once');
@@ -42,7 +43,7 @@ function GenerateRowModal({ entry, clientId, onClose, onDone }: {
     if (!sel.length && formats.data?.length) {
       const t = templates.data?.find((x) => x.id === templateId);
       const def = (t?.currentVersion?.defaultFormats?.length ? t.currentVersion.defaultFormats : formats.data.filter((f) => f.isDefault).map((f) => f.id))
-        .filter((id) => formats.data!.some((f) => f.id === id));
+        .filter((id: string) => formats.data!.some((f) => f.id === id));
       setSel(def.length ? def : formats.data.slice(0, 1).map((f) => f.id));
     }
   }, [formats.data, templates.data, templateId, sel.length]);
@@ -50,8 +51,8 @@ function GenerateRowModal({ entry, clientId, onClose, onDone }: {
 
   // prefill frequency + a seed AI prompt from the row
   useEffect(() => {
-    const c = entry.cells;
-    const ci = (k: string) => c[k] ?? c[k[0].toUpperCase() + k.slice(1)] ?? '';
+    const c = entry;
+    const ci = (k: string): string => c[k] ?? c[k[0].toUpperCase() + k.slice(1)] ?? '';
     const f = ci('frequency').toLowerCase();
     if (FREQS.includes(f as Frequency)) setFreq(f as Frequency);
     const headline = ci('headline') || ci('title') || ci('concept') || ci('idea');
@@ -80,7 +81,7 @@ function GenerateRowModal({ entry, clientId, onClose, onDone }: {
       else if (e.type === 'error') { setErr('Generation failed — check the worker/Redis (and OpenAI key for AI mode).'); setPhase('config'); }
     });
     try {
-      await Api.generate(clientId, {
+      await api.generate(clientId, {
         templateId, formatIds: sel, rowHashes: [entry.hash], frequency: freq,
         mode, ...(mode === 'ai' ? { prompt } : {}),
       });
@@ -89,7 +90,7 @@ function GenerateRowModal({ entry, clientId, onClose, onDone }: {
     }
   };
 
-  const title = entry.cells.headline || entry.cells.title || entry.cells.caption || entry.cells.concept || 'this row';
+  const title = entry.headline || entry.title || entry.caption || entry.concept || 'this row';
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', padding: 20 }}>
@@ -236,7 +237,7 @@ function SheetSchemaCard() {
 export function SheetView() {
   const { client, toast } = useApp();
   const navigate = useNavigate();
-  const sheet = useAsync(() => Api.sheetRows(client!.id), [client?.id], { key: `sheet:${client?.id}` });
+  const sheet = useAsync(() => api.sheetRows(client!.id), [client?.id], { key: `sheet:${client?.id}` });
   const [genRow, setGenRow] = useState<SheetEntryDTO | null>(null);
   // edit mode: the whole sheet as a 2D grid (grid[0] = header, grid[1..] = rows)
   const [grid, setGrid] = useState<string[][] | null>(null);
@@ -250,7 +251,7 @@ export function SheetView() {
   const startEdit = () => {
     const data = sheet.data;
     const header = data?.header.length ? data.header : SHEET_STARTER.map((f) => f.col);
-    const rows = (data?.rows ?? []).map((r) => header.map((h) => r.cells[h] ?? ''));
+    const rows = (data?.rows ?? []).map((r: any) => header.map((h: string) => r.cells[h] ?? ''));
     setGrid([header, ...(rows.length ? rows : [header.map(() => '')])]);
   };
   // Seed the editor with the recommended columns + one example row so a brand
@@ -271,7 +272,7 @@ export function SheetView() {
       .map((row) => Object.fromEntries(header.map((h, i) => [h, row[i] ?? ''])));
     setSaving(true);
     try {
-      await Api.updateSheet(client.id, { header, rows });
+      await api.updateSheet(client.id, { header, rows });
       toast(`Saved ${rows.length} row(s) to Google Sheets`);
       setGrid(null);
       sheet.refetch();
@@ -379,14 +380,14 @@ export function SheetView() {
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                   <thead>
                     <tr style={{ background: 'var(--surface-2)', textAlign: 'left' }}>
-                      {data.header.map((h, i) => <th key={i} style={thS()}>{h}</th>)}
+                      {data.header.map((h: string, i: number) => <th key={i} style={thS()}>{h}</th>)}
                       <th style={thS({ a: 'right' })}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.rows.map((r) => (
+                    {data.rows.map((r: any) => (
                       <tr key={r.hash} style={{ borderTop: '1px solid var(--line)' }}>
-                        {data.header.map((h, ci) => (
+                        {data.header.map((h: string, ci: number) => (
                           <td key={ci} style={{ ...tdS(), color: ci === 0 ? 'var(--ink)' : 'var(--ink-2)', maxWidth: 320 }}>{r.cells[h] || '—'}</td>
                         ))}
                         <td style={{ ...tdS(), textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -415,8 +416,15 @@ export function SheetView() {
 
 export function SettingsView() {
   const { client, toast, refetchClients } = useApp();
-  const [tab, setTab] = useState<'client' | 'brand'>('client');
+  const [tab, setTab] = useState<'brand' | 'ai-profile' | 'integrations' | 'logs' | 'health' | 'formats'>('brand');
   const [form, setForm] = useState<Record<string, string>>({});
+  const [logStatus, setLogStatus] = useState('all');
+  const [logQ, setLogQ] = useState('');
+  const formats = useAsync(() => api.formats(), [], { key: 'formats' });
+  const health = useAsync(() => api.health(), [], { key: 'health' });
+  const stats = useAsync(() => api.stats(), [], { key: 'stats' });
+  const logs = useAsync(() => api.logs(client!.id, logStatus, 1), [client?.id, logStatus], { key: `logs:${client?.id}:${logStatus}` });
+
   if (!client) return <Empty label="Create a client to get started." />;
   const val = (k: keyof typeof client) => form[k] ?? (client[k] as string | null) ?? '';
   const fld = (label: string, k: string, mono?: boolean): ReactNode => (
@@ -428,7 +436,7 @@ export function SettingsView() {
   );
 
   const save = async () => {
-    await Api.updateClient(client.id, form);
+    await api.updateClient(client.id, form);
     toast('Settings saved');
     await refetchClients();
     setForm({});
@@ -439,47 +447,55 @@ export function SettingsView() {
       <PageHeader
         title="Settings"
         description={client.name}
-        action={tab === 'client' ? {
-          label: 'Save changes',
-          icon: 'check',
-          onClick: save,
-        } : undefined}
       />
 
       {/* Tab Navigation */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 20, borderBottom: '1px solid var(--line)', paddingBottom: 0 }}>
-        {(['client', 'brand'] as const).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            style={{
-              paddingBottom: 12,
-              paddingTop: 12,
-              paddingLeft: 0,
-              paddingRight: 20,
-              fontSize: 13.5,
-              fontWeight: t === tab ? 600 : 500,
-              color: t === tab ? 'var(--ink)' : 'var(--ink-3)',
-              background: 'transparent',
-              border: 'none',
-              borderBottom: t === tab ? '2px solid var(--brand)' : 'none',
-              cursor: 'pointer',
-              transition: 'all 150ms'
-            }}
-          >
-            {t === 'client' ? 'Client Settings' : 'Brand Kit'}
-          </button>
-        ))}
+      <div style={{ display: 'flex', gap: 12, marginBottom: 20, borderBottom: '1px solid var(--line)', paddingBottom: 0, overflowX: 'auto' }}>
+        {(['brand', 'ai-profile', 'integrations', 'logs', 'health', 'formats'] as const).map((t) => {
+          const labels = { brand: 'Brand Kit', 'ai-profile': 'AI Profile', integrations: 'Integrations', logs: 'Logs', health: 'System Health', formats: 'Format Presets' };
+          const icons = { brand: 'palette', 'ai-profile': 'sparkles', integrations: 'link', logs: 'history', health: 'activity', formats: 'grid' };
+          return (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              style={{
+                paddingBottom: 12,
+                paddingTop: 12,
+                paddingLeft: 0,
+                paddingRight: 16,
+                fontSize: 13.5,
+                fontWeight: t === tab ? 600 : 500,
+                color: t === tab ? 'var(--ink)' : 'var(--ink-3)',
+                background: 'transparent',
+                border: 'none',
+                borderBottom: t === tab ? '2px solid var(--brand)' : 'none',
+                cursor: 'pointer',
+                transition: 'all 150ms',
+                whiteSpace: 'nowrap',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6
+              }}
+            >
+              <Icon name={icons[t] as any} size={14} />
+              {labels[t]}
+            </button>
+          );
+        })}
       </div>
 
       {/* Tab Content */}
-      {tab === 'client' ? (
+      {tab === 'brand' && <BrandKitTab />}
+
+      {tab === 'ai-profile' && <BrandProfileSection clientId={client.id} />}
+
+      {tab === 'integrations' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--gap)', alignItems: 'start' }}>
           <Card title="Client details">
             {fld('Client name', 'name')}
             {fld('Slug', 'slug', true)}
             <div style={{ marginBottom: 13 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>WhatsApp number <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}>· posters are sent here</span></div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 }}>WhatsApp number</div>
               <PhoneInput key={client.id} value={client.phone ?? ''} onChange={(e164) => setForm((f) => ({ ...f, phone: e164 }))} />
             </div>
             <label style={{ display: 'block' }}>
@@ -491,17 +507,18 @@ export function SettingsView() {
                 <span style={{ position: 'absolute', right: 11, top: 12, pointerEvents: 'none', color: 'var(--ink-3)' }}><Icon name="chevronDown" size={15} /></span>
               </div>
             </label>
+            <button className="btn btn-primary" onClick={save} style={{ width: '100%', marginTop: 12 }}><Icon name="check" size={15} />Save client settings</button>
           </Card>
 
-          <Card title="Integrations" sub="Configured globally in the backend (.env)">
+          <Card title="Integrations" sub="Configured globally in backend (.env)">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {([
-                ['Google Sheet', 'Set GOOGLE_SHEET_ID in the backend .env'],
-                ['Google Drive', 'Posters folder auto-created under DRIVE_ROOT_FOLDER_ID'],
-                ['Evolution API (WhatsApp)', 'Set EVOLUTION_API_URL / KEY / INSTANCE in .env'],
+                ['Google Sheet', 'Set GOOGLE_SHEET_ID'],
+                ['Google Drive', 'Posters auto-created'],
+                ['Evolution API', 'WhatsApp setup'],
               ] as [string, string][]).map(([t, d]) => (
                 <div key={t} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '11px 13px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
-                  <Icon name="cog" size={16} style={{ color: 'var(--ink-3)' }} />
+                  <Icon name="link" size={16} style={{ color: 'var(--ink-3)' }} />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 600 }}>{t}</div>
                     <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{d}</div>
@@ -515,66 +532,97 @@ export function SettingsView() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 600 }}>Archive client</div>
-                <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>Pauses all schedules. Posters & Drive files are kept.</div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>Pauses all schedules.</div>
               </div>
-              <button className="btn btn-ghost btn-sm" onClick={async () => { await Api.archiveClient(client.id); toast('Client archived'); await refetchClients(); }} style={{ color: 'var(--err)', borderColor: 'color-mix(in oklab, var(--err) 40%, var(--line))' }}><Icon name="archive" size={14} />Archive</button>
+              <button className="btn btn-ghost btn-sm" onClick={async () => { await api.archiveClient(client.id); toast('Client archived'); await refetchClients(); }} style={{ color: 'var(--err)', borderColor: 'color-mix(in oklab, var(--err) 40%, var(--line))' }}><Icon name="archive" size={14} />Archive</button>
             </div>
           </Card>
         </div>
-      ) : (
-        <BrandKitTab />
       )}
-    </Page>
-  );
-}
 
-export function LogsView() {
-  const { client } = useApp();
-  const [status, setStatus] = useState('all');
-  const [q, setQ] = useState('');
-  const logs = useAsync(() => Api.logs(client!.id, status, 1), [client?.id, status], { key: `logs:${client?.id}:${status}` });
-  if (!client) return <Empty label="Create a client to get started." />;
+      {tab === 'logs' && (
+        <>
+          <div style={{ marginBottom: 16 }}>
+            <Toolbar>
+              <SearchBox value={logQ} onChange={setLogQ} placeholder="Search phone or format…" />
+              <Segmented value={logStatus} onChange={setLogStatus} options={['all', 'sent', 'queued', 'failed', 'skipped']} />
+            </Toolbar>
+          </div>
+          <Card>
+          <AsyncBoundary state={logs} empty={(l) => l.length === 0} emptyLabel="No dispatch attempts yet.">
+            {(rows) => {
+              const list = rows.filter((l) => !logQ || l.phone.includes(logQ) || l.format.toLowerCase().includes(logQ.toLowerCase()));
+              return (
+                <div style={{ overflow: 'hidden' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                    <thead><tr style={{ background: 'var(--surface-2)', textAlign: 'left' }}>{['Time', 'Phone', 'Format', 'Attempts', 'Latency', 'Status'].map((h) => <th key={h} style={thS()}>{h}</th>)}</tr></thead>
+                    <tbody>
+                      {list.map((l) => (
+                        <tr key={l.id} style={{ borderTop: '1px solid var(--line)' }}>
+                          <td style={{ ...tdS(), fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>{fmtDateTime(l.createdAt)}</td>
+                          <td style={{ ...tdS(), fontFamily: 'var(--font-mono)', fontSize: 12 }}>{l.phone}</td>
+                          <td style={{ ...tdS(), color: 'var(--ink-3)', fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>{l.format}</td>
+                          <td style={{ ...tdS(), color: l.attempts > 1 ? 'var(--warn)' : 'var(--ink-3)' }}>{l.attempts}×</td>
+                          <td style={{ ...tdS(), fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-3)' }}>{l.latencyMs ? l.latencyMs + 'ms' : '—'}</td>
+                          <td style={tdS()}>{l.error ? <span title={l.error}><StatusPill status="failed" /></span> : <StatusPill status={l.status} />}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {!list.length && <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)' }}>No logs match.</div>}
+                </div>
+              );
+            }}
+          </AsyncBoundary>
+          </Card>
+        </>
+      )}
 
-  return (
-    <Page>
-      <PageHeader
-        title="Logs"
-        description="Every Evolution dispatch attempt"
-        secondaryAction={{
-          label: 'Refresh',
-          icon: 'refresh',
-          onClick: () => logs.refetch(),
-        }}
-      />
-      <Toolbar>
-        <SearchBox value={q} onChange={setQ} placeholder="Search recipient or format…" />
-        <Segmented value={status} onChange={setStatus} options={['all', 'sent', 'queued', 'failed', 'skipped']} />
-      </Toolbar>
-      <AsyncBoundary state={logs} empty={(l) => l.length === 0} emptyLabel="No dispatch attempts yet.">
-        {(rows) => {
-          const list = rows.filter((l) => !q || l.phone.includes(q) || l.format.toLowerCase().includes(q.toLowerCase()));
-          return (
-            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                <thead><tr style={{ background: 'var(--surface-2)', textAlign: 'left' }}>{['Time', 'Phone', 'Format', 'Attempts', 'Latency', 'Status'].map((h) => <th key={h} style={thS()}>{h}</th>)}</tr></thead>
-                <tbody>
-                  {list.map((l) => (
-                    <tr key={l.id} style={{ borderTop: '1px solid var(--line)' }}>
-                      <td style={{ ...tdS(), fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>{fmtDateTime(l.createdAt)}</td>
-                      <td style={{ ...tdS(), fontFamily: 'var(--font-mono)', fontSize: 12 }}>{l.phone}</td>
-                      <td style={{ ...tdS(), color: 'var(--ink-3)', fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>{l.format}</td>
-                      <td style={{ ...tdS(), color: l.attempts > 1 ? 'var(--warn)' : 'var(--ink-3)' }}>{l.attempts}×</td>
-                      <td style={{ ...tdS(), fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-3)' }}>{l.latencyMs ? l.latencyMs + 'ms' : '—'}</td>
-                      <td style={tdS()}>{l.error ? <span title={l.error}><StatusPill status="failed" /></span> : <StatusPill status={l.status} />}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!list.length && <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)' }}>No logs match.</div>}
+      {tab === 'health' && (
+        <AsyncBoundary state={health}>
+          {(h) => (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px,1fr))', gap: 'var(--gap)' }}>
+              {Object.entries(h.checks).map(([name, st]) => {
+                const ok = st === 'up';
+                const m = { up: { c: 'var(--ok)', icon: 'check-circle' }, error: { c: 'var(--err)', icon: 'alert-circle' } }[ok ? 'up' : 'error'];
+                return (
+                  <Card key={name} style={{ padding: 15, display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div style={{ width: 40, height: 40, borderRadius: 11, background: `color-mix(in oklab, ${m.c} 14%, transparent)`, color: m.c, display: 'grid', placeItems: 'center', flex: 'none' }}>
+                      <Icon name={m.icon} size={18} />
+                    </div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 600, textTransform: 'capitalize' }}>{name}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{ok ? 'Operational' : 'Unreachable'}</div>
+                    </div>
+                  </Card>
+                );
+              })}
             </div>
-          );
-        }}
-      </AsyncBoundary>
+          )}
+        </AsyncBoundary>
+      )}
+
+      {tab === 'formats' && (
+        <Card title="Social format presets" sub="Shared across all clients">
+          <AsyncBoundary state={formats} empty={(f) => f.length === 0} emptyLabel="No formats configured.">
+            {(list) => (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px,1fr))', gap: 10 }}>
+                {list.map((f) => (
+                  <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '10px 12px', borderRadius: 11, border: '1px solid var(--line)', background: 'var(--surface-2)' }}>
+                    <div style={{ width: 34, height: 34, display: 'grid', placeItems: 'center', flex: 'none' }}>
+                      <div style={{ width: Math.min(30, 30 * f.width / Math.max(f.width, f.height)), height: Math.min(30, 30 * f.height / Math.max(f.width, f.height)), borderRadius: 3, background: 'var(--brand)' }} />
+                    </div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>
+                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, color: 'var(--ink-3)' }}>{f.width}×{f.height}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </AsyncBoundary>
+        </Card>
+      )}
     </Page>
   );
 }

@@ -13,6 +13,19 @@ import * as misc from '../controllers/misc.controller.js';
 import * as assets from '../controllers/assets.controller.js';
 import * as webhooks from '../controllers/webhooks.controller.js';
 import * as inspirations from '../controllers/inspiration.controller.js';
+import { brandProfileController } from '../controllers/ai/brand-profile.controller.js';
+import { industryController, presetController } from '../controllers/ai/industry.controller.js';
+import { promptController } from '../controllers/ai/prompt.controller.js';
+import { styleController } from '../controllers/ai/style.controller.js';
+import { compositionController } from '../controllers/ai/composition.controller.js';
+import { qualityValidationController } from '../controllers/ai/quality-validation.controller.js';
+import { brandOverlayController } from '../controllers/ai/brand-overlay.controller.js';
+import { aiReviewController } from '../controllers/ai/ai-review.controller.js';
+import { learningEngineController } from '../controllers/ai/learning-engine.controller.js';
+import * as approvalController from '../controllers/approval.controller.js';
+import * as brandKitController from '../controllers/brand-kit.controller.js';
+import * as contentCalendarController from '../controllers/content-calendar.controller.js';
+import * as bulkGeneratorController from '../controllers/bulk-generator.controller.js';
 
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 }, storage: multer.memoryStorage() });
 export const api = Router();
@@ -120,9 +133,166 @@ c.put('/sheet/rows', wrap(assets.updateSheet));
 
 c.get('/logs', wrap(misc.listLogs));
 
+/* ---- PHASE 1 MODULES ---- */
+
+/* ---- Approval Workflow ---- */
+c.get('/approvals', wrap(approvalController.getApprovalQueue));
+c.get('/approvals/:approvalId', wrap(approvalController.getApproval));
+c.get('/approvals/:approvalId/context', wrap(approvalController.getApprovalContext));
+c.post('/approvals/:approvalId/approve', wrap(approvalController.approveContent));
+c.post('/approvals/:approvalId/reject', wrap(approvalController.rejectContent));
+c.post('/approvals/:approvalId/reopen', wrap(approvalController.reopenApproval));
+c.post('/approvals/:approvalId/comments', wrap(approvalController.addComment));
+c.post('/approvals/:approvalId/publish', wrap(approvalController.publishContent));
+c.get('/approvals/history/all', wrap(approvalController.getApprovalHistory));
+c.get('/approvals/stats/pending', wrap(approvalController.getPendingCount));
+c.get('/approvals/stats/analytics', wrap(approvalController.getApprovalAnalytics));
+
+/* ---- Brand Kit (Module 2) ---- */
+c.get('/brand-kit', wrap(brandKitController.getBrandKitSummary));
+
+// Brand Assets
+c.post('/brand-kit/assets', wrap(brandKitController.createBrandAsset));
+c.get('/brand-kit/assets', wrap(brandKitController.getBrandAssets));
+c.patch('/brand-kit/assets/:assetId', wrap(brandKitController.updateBrandAsset));
+c.delete('/brand-kit/assets/:assetId', wrap(brandKitController.deleteBrandAsset));
+
+// Color Palettes
+c.post('/brand-kit/colors', wrap(brandKitController.createColorPalette));
+c.get('/brand-kit/colors', wrap(brandKitController.getColorPalettes));
+c.patch('/brand-kit/colors/:paletteId', wrap(brandKitController.updateColorPalette));
+
+// Font Configurations
+c.post('/brand-kit/fonts', wrap(brandKitController.createFontConfiguration));
+c.get('/brand-kit/fonts', wrap(brandKitController.getFontConfigurations));
+c.patch('/brand-kit/fonts/:configId', wrap(brandKitController.updateFontConfiguration));
+
+// Tone of Voice
+c.post('/brand-kit/tone', wrap(brandKitController.createToneOfVoice));
+c.get('/brand-kit/tone', wrap(brandKitController.getToneOfVoice));
+c.patch('/brand-kit/tone', wrap(brandKitController.updateToneOfVoice));
+
+// Company Info
+c.post('/brand-kit/company', wrap(brandKitController.createOrUpdateCompanyInfo));
+c.get('/brand-kit/company', wrap(brandKitController.getCompanyInfo));
+
+/* ---- Smart Calendar (Module 4) ---- */
+c.get('/calendar', wrap(contentCalendarController.getCalendar));
+c.post('/calendar/create', wrap(contentCalendarController.getOrCreateCalendar));
+
+// Scheduled Content
+c.post('/calendar/schedule', wrap(contentCalendarController.scheduleContent));
+c.get('/calendar/scheduled', wrap(contentCalendarController.getScheduledContent));
+c.patch('/calendar/scheduled/:contentId', wrap(contentCalendarController.updateScheduledContent));
+c.delete('/calendar/scheduled/:contentId', wrap(contentCalendarController.deleteScheduledContent));
+
+// Recurring Posts
+c.post('/calendar/recurring', wrap(contentCalendarController.createRecurringPost));
+c.get('/calendar/recurring', wrap(contentCalendarController.getRecurringPosts));
+c.patch('/calendar/recurring/:postId', wrap(contentCalendarController.updateRecurringPost));
+c.delete('/calendar/recurring/:postId', wrap(contentCalendarController.deleteRecurringPost));
+
+// Holiday Events
+c.post('/calendar/holidays', wrap(contentCalendarController.createHolidayEvent));
+c.get('/calendar/holidays', wrap(contentCalendarController.getHolidaysForMonth));
+
+// Posting Time Metrics
+c.post('/calendar/metrics', wrap(contentCalendarController.trackPostingTime));
+c.get('/calendar/best-times', wrap(contentCalendarController.getBestPostingTimes));
+
+/* ---- Bulk Generation (Module 5) ---- */
+c.post('/bulk-generate', wrap(bulkGeneratorController.createBulkJob));
+c.get('/bulk-generate/:jobId', wrap(bulkGeneratorController.getJobStatus));
+c.get('/bulk-generate', wrap(bulkGeneratorController.getBulkJobs));
+c.patch('/bulk-generate/:jobId/progress', wrap(bulkGeneratorController.updateJobProgress));
+c.post('/bulk-generate/:jobId/fail', wrap(bulkGeneratorController.markJobFailed));
+c.post('/bulk-generate/:jobId/complete', wrap(bulkGeneratorController.markJobComplete));
+c.post('/bulk-generate/:jobId/resume', wrap(bulkGeneratorController.resumeJob));
+c.post('/bulk-generate/:jobId/cancel', wrap(bulkGeneratorController.cancelJob));
+c.get('/bulk-generate/pending/queue', wrap(bulkGeneratorController.getPendingJobs));
+
+// Content Variations
+c.post('/bulk-generate/variations', wrap(bulkGeneratorController.createVariation));
+c.get('/bulk-generate/variations', wrap(bulkGeneratorController.getVariations));
+c.patch('/bulk-generate/variations/:variationId/metrics', wrap(bulkGeneratorController.updateVariationMetrics));
+
+// Analytics
+c.get('/bulk-generate/stats/analytics', wrap(bulkGeneratorController.getGenerationStats));
+
 /* ---- audit logs ---- */
 c.get('/audit-logs', wrap(misc.listAuditLogs));
 c.get('/audit-logs/entity', wrap(misc.getEntityAuditLog));
 c.get('/audit-logs/user', wrap(misc.getUserAuditLog));
 c.get('/audit-logs/summary', wrap(misc.getAuditSummary));
 c.get('/audit-logs/export', wrap(misc.exportAuditLog));
+
+/* ---- AI Generation: Brand Profile ---- */
+c.post('/ai/brand-profile', wrap(brandProfileController.create));
+c.get('/ai/brand-profile', wrap(brandProfileController.get));
+c.patch('/ai/brand-profile', wrap(brandProfileController.update));
+c.delete('/ai/brand-profile', wrap(brandProfileController.delete));
+c.post('/ai/brand-profile/generate-ai', wrap(brandProfileController.generateAI));
+
+/* ---- AI Generation: Industry & Presets ---- */
+api.get('/ai/v1/industries', requireAuth, wrap(industryController.listIndustries));
+api.post('/ai/v1/industries/detect', requireAuth, wrap(industryController.detectIndustry));
+api.get('/ai/v1/industries/:industryId/presets', requireAuth, wrap(industryController.getIndustryPresets));
+
+api.get('/ai/v1/styles', requireAuth, wrap(presetController.listStyles));
+api.get('/ai/v1/styles/:styleId', requireAuth, wrap(presetController.getStyle));
+
+api.get('/ai/v1/compositions', requireAuth, wrap(presetController.listCompositions));
+api.get('/ai/v1/compositions/:compositionId', requireAuth, wrap(presetController.getComposition));
+
+/* ---- AI Generation: Prompt Optimization ---- */
+c.post('/ai/prompt/optimize', wrap(promptController.optimizePrompt));
+c.post('/ai/prompt/system-prompt', wrap(promptController.buildSystemPrompt));
+api.post('/ai/v1/prompt/validate', requireAuth, wrap(promptController.validatePrompt));
+
+/* ---- AI Generation: Style Engine ---- */
+api.get('/ai/v1/styles', requireAuth, wrap(styleController.listStyles));
+api.get('/ai/v1/styles/:styleId', requireAuth, wrap(styleController.getStyle));
+api.post('/ai/v1/styles/validate', requireAuth, wrap(styleController.validateStyle));
+api.post('/ai/v1/styles/:styleId/apply', requireAuth, wrap(styleController.applyStyle));
+c.post('/ai/styles/recommend', wrap(styleController.recommendStyles));
+api.get('/ai/v1/styles/industries/:industry', requireAuth, wrap(styleController.getStylesForIndustry));
+api.post('/ai/v1/styles/compare', requireAuth, wrap(styleController.compareStyles));
+c.post('/ai/styles/create', wrap(styleController.createCustomStyle));
+api.get('/ai/v1/styles/:styleId/metadata', requireAuth, wrap(styleController.getStyleMetadata));
+
+/* ---- AI Generation: Composition Engine ---- */
+api.get('/ai/v1/compositions', requireAuth, wrap(compositionController.listCompositions));
+api.get('/ai/v1/compositions/:compositionId', requireAuth, wrap(compositionController.getComposition));
+api.post('/ai/v1/compositions/validate', requireAuth, wrap(compositionController.validateComposition));
+api.post('/ai/v1/compositions/:compositionId/apply', requireAuth, wrap(compositionController.applyComposition));
+api.get('/ai/v1/compositions/aspect-ratio/:aspectRatio', requireAuth, wrap(compositionController.getCompositionForAspectRatio));
+c.post('/ai/compositions/recommend', wrap(compositionController.recommendCompositions));
+api.get('/ai/v1/compositions/:compositionId/preview', requireAuth, wrap(compositionController.getCompositionPreview));
+api.get('/ai/v1/aspect-ratios', requireAuth, wrap(compositionController.listAspectRatios));
+api.get('/ai/v1/aspect-ratios/:aspectRatio', requireAuth, wrap(compositionController.getAspectRatioDetails));
+api.post('/ai/v1/aspect-ratios/responsive-size', requireAuth, wrap(compositionController.calculateResponsiveSize));
+
+/* ---- AI Generation: Quality Validation ---- */
+api.post('/ai/v1/validation/validate-image', requireAuth, wrap(qualityValidationController.validateImage));
+api.post('/ai/v1/validation/validate-batch', requireAuth, wrap(qualityValidationController.validateImageBatch));
+api.post('/ai/v1/validation/report', requireAuth, wrap(qualityValidationController.getValidationReport));
+
+/* ---- AI Generation: Brand Overlay ---- */
+api.post('/ai/v1/overlay/apply', requireAuth, wrap(brandOverlayController.applyOverlay));
+api.post('/ai/v1/overlay/validate', requireAuth, wrap(brandOverlayController.validateElements));
+api.post('/ai/v1/overlay/preview', requireAuth, wrap(brandOverlayController.getOverlayPreview));
+
+/* ---- AI Generation: AI Review ---- */
+api.post('/ai/v1/review/poster', requireAuth, wrap(aiReviewController.reviewPoster));
+api.post('/ai/v1/review/quick', requireAuth, wrap(aiReviewController.quickReview));
+api.post('/ai/v1/review/batch', requireAuth, wrap(aiReviewController.batchReview));
+
+/* ---- AI Generation: Learning Engine ---- */
+api.post('/ai/v1/learning/feedback', requireAuth, wrap(learningEngineController.recordFeedback));
+api.get('/ai/v1/learning/styles', requireAuth, wrap(learningEngineController.getStylePreferences));
+api.get('/ai/v1/learning/compositions', requireAuth, wrap(learningEngineController.getCompositionInsights));
+api.get('/ai/v1/learning/prompts', requireAuth, wrap(learningEngineController.getPromptPatterns));
+api.get('/ai/v1/learning/colors', requireAuth, wrap(learningEngineController.getColorPreferences));
+api.get('/ai/v1/learning/insights', requireAuth, wrap(learningEngineController.getLatestInsights));
+api.get('/ai/v1/learning/insights-by-type', requireAuth, wrap(learningEngineController.getInsightsByType));
+api.get('/ai/v1/learning/trends', requireAuth, wrap(learningEngineController.getPerformanceTrends));

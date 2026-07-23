@@ -16,6 +16,7 @@
     "test": "npm run test -w backend"
   },
   "devDependencies": {
+    "@types/node": "^26.1.1",
     "concurrently": "^9.1.0"
   },
   "engines": {

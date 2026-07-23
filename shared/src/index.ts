@@ -132,6 +132,7 @@ export type GenerateProgressEvent =
   | { type: 'poster'; fileName: string; setSlug: string; formatSlug: string }
   | { type: 'progress'; done: number; total: number; sets: number; setsDone: number }
   | { type: 'done'; total: number; sets: number }
+  | { type: 'cancelled'; sets: number; total: number }
   | { type: 'error'; message: string };
 
 export interface AuthUser {

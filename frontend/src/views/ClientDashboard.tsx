@@ -1,15 +1,20 @@
 /* ===== Per-client dashboard — opened from Global admin's Clients grid.
    One client in focus: KPIs + connection status, quick links into that
-   client's tools, upcoming WhatsApp sends, and recent activity (send + sync). ===== */
+   client's tools, today's tasks, AI recommendations, upcoming WhatsApp sends,
+   and recent activity (send + sync). ===== */
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Page, PageHead, Kpi, Card, StatusPill } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
+import { MarketingTaskList } from '../components/MarketingTaskList';
+import { RecommendationCard } from '../components/RecommendationCard';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
-import { Api, type PosterSetDTO, type SendLogDTO, type SyncLogDTO } from '../lib/api';
+import { api, type PosterSetDTO, type SendLogDTO, type SyncLogDTO } from '../lib/api';
 import { campaignFromSet, clientColor } from '../lib/data';
+import { MOCK_TASKS, MOCK_RECOMMENDATIONS } from '../lib/mockData/workspace';
+import { useState } from 'react';
 
 function fmtDateTime(iso: string | null): string {
   if (!iso) return '—';
@@ -52,14 +57,25 @@ function Dashboard() {
   const navigate = useNavigate();
   const cid = client!.id;
 
-  const stats = useAsync(() => Api.stats(), [], { key: 'stats' });
-  const overview = useAsync(() => Api.overview(cid), [cid], { key: `overview:${cid}` });
-  const schedule = useAsync(() => Api.getSchedule(cid), [cid], { key: `schedule:${cid}` });
-  const sendLogs = useAsync(() => Api.logs(cid), [cid], { key: `logs:${cid}` });
-  const syncLogs = useAsync(() => Api.syncLogs(cid), [cid], { key: `synclogs:${cid}` });
+  const [tasks, setTasks] = useState(MOCK_TASKS);
+  const [recommendations, setRecommendations] = useState(MOCK_RECOMMENDATIONS);
+
+  const stats = useAsync(() => api.stats(), [], { key: 'stats' });
+  const overview = useAsync(() => api.overview(cid), [cid], { key: `overview:${cid}` });
+  const schedule = useAsync(() => api.getSchedule(cid), [cid], { key: `schedule:${cid}` });
+  const sendLogs = useAsync(() => api.logs(cid), [cid], { key: `logs:${cid}` });
+  const syncLogs = useAsync(() => api.syncLogs(cid), [cid], { key: `synclogs:${cid}` });
 
   const refreshAll = () => { stats.refetch(); overview.refetch(); schedule.refetch(); sendLogs.refetch(); syncLogs.refetch(); };
   const accent = clientColor(client!.slug);
+
+  const handleCompleteTask = (id: string) => {
+    setTasks(tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
+  };
+
+  const handleDismissRecommendation = (id: string) => {
+    setRecommendations(recommendations.filter(r => r.id !== id));
+  };
 
   const connections: { label: string; ok: boolean; detail: string }[] = [
     { label: 'WhatsApp', ok: !!client!.phone, detail: client!.phone || 'No number' },
@@ -130,6 +146,14 @@ function Dashboard() {
         </div>
       </Card>
 
+      {/* Today's Tasks */}
+      <MarketingTaskList tasks={tasks} onComplete={handleCompleteTask} />
+
+      {/* AI Recommendations */}
+      {recommendations.length > 0 && (
+        <RecommendationCard recommendations={recommendations} onDismiss={handleDismissRecommendation} />
+      )}
+
       {/* Upcoming sends */}
       <Card title="Upcoming sends" sub="Scheduled posters → this client's WhatsApp" right={<button className="btn btn-ghost btn-sm" onClick={() => navigate('/schedule')}>Schedule<Icon name="arrowRight" size={14} /></button>}>
         <AsyncBoundary state={schedule} empty={(s) => s.upcoming.length === 0} emptyLabel="No upcoming sends. Generate a sheet concept that has a date.">
@@ -141,10 +165,10 @@ function Dashboard() {
                   <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '11px 0', borderTop: i ? '1px solid var(--line)' : 'none' }}>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 600, fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.headline.replace('\n', ' ')}</div>
-                      <div style={{ fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--font-mono)' }}>{fmtDateTime(u.nextFireAt ?? u.scheduledFor)} · {u.frequency}</div>
+                      <div style={{ fontSize: 12, color: 'var(--ink-3)', fontFamily: 'var(--font-mono)' }}>{fmtDateTime((typeof (u.nextFireAt ?? u.scheduledFor) === 'string' ? (u.nextFireAt ?? u.scheduledFor) : String(u.nextFireAt ?? u.scheduledFor)) as any)} · {u.frequency}</div>
                     </div>
                     <StatusPill status={u.status} />
-                    <button className="btn btn-ghost btn-sm" disabled={!u.posters[0]} onClick={async () => { await Api.sendNow(cid, u.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={13} />Send now</button>
+                    <button className="btn btn-ghost btn-sm" disabled={!u.posters[0]} onClick={async () => { await api.sendNow(cid, u.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={13} />Send now</button>
                   </div>
                 );
               })}

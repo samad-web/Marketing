@@ -10,8 +10,10 @@ import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { Empty, Loading, ErrorState } from '../components/Async';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
-import { Api, cacheUrl, type Frequency, type SocialFormatDTO, type PosterSetDTO, type SheetEntryDTO } from '../lib/api';
+import { api, cacheUrl, type Frequency, type SocialFormatDTO, type PosterSetDTO, type SheetEntryDTO } from '../lib/api';
 import { AsyncBoundary } from '../components/Async';
+import { RecommendationCard } from '../components/RecommendationCard';
+import { MOCK_RECOMMENDATIONS } from '../lib/mockData/workspace';
 
 const PROMPT_TIPS = [
   'A vibrant Diwali sale poster, warm gold and crimson, fireworks, "Up to 50% off" in bold.',
@@ -56,8 +58,8 @@ const lbl: CSSProperties = { fontSize: 12, fontWeight: 600, color: 'var(--ink-2)
 export default function AiStudioView() {
   const { client, toast } = useApp();
   const navigate = useNavigate();
-  const formats = useAsync(() => Api.formats(), [], { key: 'formats' });
-  const stats = useAsync(() => Api.stats(), [], { key: 'stats' });
+  const formats = useAsync(() => api.formats(), [], { key: 'formats' });
+  const stats = useAsync(() => api.stats(), [], { key: 'stats' });
 
   if (!client) return <Empty label="Create a client to get started." />;
   if (formats.loading || stats.loading) return <Loading />;
@@ -92,7 +94,8 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
   const [err, setErr] = useState('');
   const [result, setResult] = useState<PosterSetDTO | null>(null);
   const [importing, setImporting] = useState(false);
-  const [sidebarTab, setSidebarTab] = useState<'assistant' | 'quality'>('assistant');
+  const [sidebarTab, setSidebarTab] = useState<'assistant' | 'quality' | 'improve' | 'history'>('assistant');
+  const [recommendations, setRecommendations] = useState(MOCK_RECOMMENDATIONS);
 
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
@@ -102,14 +105,14 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
     setBusy(true); setErr(''); setResult(null);
     try {
       const scheduledFor = scheduleOn && date ? new Date(`${date}T${time || '09:00'}:00`).toISOString() : undefined;
-      const { setId, posters } = await Api.aiGenerate(clientId, {
+      const { setId, posters } = await api.aiGenerate(clientId, {
         prompt: prompt.trim(),
         formatIds: selected,
         caption: caption.trim() || undefined,
         scheduledFor,
         frequency: scheduleOn ? frequency : undefined,
       });
-      const set = await Api.getSet(clientId, setId);
+      const set = await api.getSet(clientId, setId);
       setResult(set);
       toast(`Generated ${posters} poster${posters === 1 ? '' : 's'}`);
     } catch (e) {
@@ -219,7 +222,7 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
                       <img src={cacheUrl(p.id)} alt={p.fileName} style={{ maxWidth: '100%', maxHeight: 300, borderRadius: 6 }} />
                     </div>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 600 }}>{p.format?.name ?? fmtById[p.formatId]?.name ?? 'Poster'}</span>
+                      <span style={{ fontSize: 12.5, fontWeight: 600 }}>{p.formatId && fmtById[p.formatId]?.name || 'Poster'}</span>
                       <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, color: 'var(--ink-3)', marginLeft: 'auto' }}>{p.width}×{p.height}</span>
                     </div>
                   </div>
@@ -228,7 +231,7 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <button className="btn btn-ghost" onClick={() => { setResult(null); setPrompt(''); }}><Icon name="refresh" size={15} />New poster</button>
                 <button className="btn btn-ghost" onClick={() => navigate('/schedule')}><Icon name="calendar" size={15} />Schedule</button>
-                <button className="btn btn-primary" disabled={!result.posters[0]} onClick={async () => { await Api.sendNow(clientId, result.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={15} />Send now</button>
+                <button className="btn btn-primary" disabled={!result.posters[0]} onClick={async () => { await api.sendNow(clientId, result.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={15} />Send now</button>
               </div>
             </div>
           ) : (
@@ -243,16 +246,16 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
         {/* ---- right: AI & Quality Sidebar ---- */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
           {/* Tab Navigation */}
-          <Card>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {(['assistant', 'quality'] as const).map((tab) => (
+          <Card style={{ padding: '8px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+              {(['assistant', 'quality', 'improve', 'history'] as const).map((tab) => (
                 <button
                   key={tab}
                   onClick={() => setSidebarTab(tab)}
+                  title={tab}
                   style={{
-                    flex: 1,
-                    padding: '8px 12px',
-                    fontSize: 11,
+                    padding: '8px 10px',
+                    fontSize: 10.5,
                     fontWeight: 600,
                     borderRadius: 'var(--radius-sm)',
                     border: sidebarTab === tab ? '2px solid var(--brand)' : '1px solid var(--line)',
@@ -263,9 +266,10 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
                     transition: 'all 0.2s'
                   }}
                 >
-                  {tab === 'assistant' && <Icon name="sparkles" size={12} style={{ marginRight: 4 }} />}
-                  {tab === 'quality' && <Icon name="check-circle" size={12} style={{ marginRight: 4 }} />}
-                  {tab}
+                  {tab === 'assistant' && <Icon name="sparkles" size={11} />}
+                  {tab === 'quality' && <Icon name="check-circle" size={11} />}
+                  {tab === 'improve' && <Icon name="zap" size={11} />}
+                  {tab === 'history' && <Icon name="history" size={11} />}
                 </button>
               ))}
             </div>
@@ -274,6 +278,40 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
           {/* Tab Content */}
           {sidebarTab === 'assistant' && <AIAssistantSidebar />}
           {sidebarTab === 'quality' && <QualityChecker />}
+          {sidebarTab === 'improve' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
+              {recommendations.length > 0 ? (
+                <RecommendationCard recommendations={recommendations} onDismiss={(id) => setRecommendations(recommendations.filter(r => r.id !== id))} />
+              ) : (
+                <Card>
+                  <div style={{ textAlign: 'center', color: 'var(--ink-3)', fontSize: 13, padding: '20px 0' }}>
+                    <Icon name="sparkles" size={24} style={{ marginBottom: 8, opacity: 0.5 }} />
+                    <div>No recommendations yet</div>
+                  </div>
+                </Card>
+              )}
+            </div>
+          )}
+          {sidebarTab === 'history' && (
+            <Card title="Generation history">
+              {result ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600 }}>Latest generation</div>
+                  <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>
+                    {result.posters.length} poster{result.posters.length !== 1 ? 's' : ''} generated
+                  </div>
+                  <button className="btn btn-ghost btn-sm" onClick={() => navigate('/posters')}>
+                    <Icon name="arrowRight" size={14} />View all
+                  </button>
+                </div>
+              ) : (
+                <div style={{ textAlign: 'center', color: 'var(--ink-3)', fontSize: 13, padding: '20px 0' }}>
+                  <Icon name="history" size={24} style={{ marginBottom: 8, opacity: 0.5 }} />
+                  <div>No generation history yet</div>
+                </div>
+              )}
+            </Card>
+          )}
         </div>
       </div>
 
@@ -300,7 +338,7 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
 function SheetImportModal({ clientId, onClose, onPick }: {
   clientId: string; onClose: () => void; onPick: (cells: Record<string, string>) => void;
 }) {
-  const sheet = useAsync(() => Api.sheetRows(clientId), [clientId], { key: `sheet:${clientId}` });
+  const sheet = useAsync(() => api.sheetRows(clientId), [clientId], { key: `sheet:${clientId}` });
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', padding: 20 }}>
       <div onClick={(e) => e.stopPropagation()} className="card rise" style={{ width: 560, maxWidth: '100%', maxHeight: '80vh', display: 'flex', flexDirection: 'column', padding: 0 }}>
@@ -318,11 +356,11 @@ function SheetImportModal({ clientId, onClose, onPick }: {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {data.rows.map((r: SheetEntryDTO) => (
-                  <button key={r.hash} onClick={() => onPick(r.cells)} className="card"
+                  <button key={r.hash ?? ''} onClick={() => onPick(r)} className="card"
                     style={{ textAlign: 'left', padding: '11px 13px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', border: '1px solid var(--line)' }}>
                     <Icon name="sparkles" size={15} style={{ color: 'var(--brand)', flex: 'none' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{rowLabel(r.cells)}</div>
+                      <div style={{ fontWeight: 600, fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{rowLabel(r)}</div>
                       <div style={{ fontSize: 11.5, color: 'var(--ink-3)', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {Object.entries(r.cells).filter(([, v]) => v?.trim()).slice(0, 4).map(([k, v]) => `${k}: ${v}`).join('  ·  ')}
                       </div>

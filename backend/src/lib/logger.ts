@@ -3,12 +3,15 @@ type Level = 'debug' | 'info' | 'warn' | 'error';
 
 function serializeError(err: unknown): Record<string, any> {
   if (err instanceof Error) {
-    return {
+    const result: Record<string, any> = {
       errorName: err.name,
       errorMessage: err.message,
       errorStack: err.stack,
-      ...(err.cause && { cause: String(err.cause) }),
     };
+    if (err.cause) {
+      result.cause = String(err.cause);
+    }
+    return result;
   }
   return { error: String(err) };
 }

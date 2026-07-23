@@ -16,19 +16,19 @@ function initials(name: string) {
 const NAV_GROUPS = [
   {
     group: 'Workspace',
-    items: NAV.slice(0, 3), // Dashboard, Overview, Marketing Workspace
+    items: NAV.slice(0, 1), // Dashboard
   },
   {
     group: 'Create',
-    items: NAV.slice(3, 6), // Campaigns, AI Studio, Inspirations
+    items: NAV.slice(1, 3), // AI Studio, Generate
   },
   {
     group: 'Content',
-    items: NAV.slice(6, 11), // Generate, Posters, Templates, Sheet, Schedule
+    items: NAV.slice(3, 7), // Posters, Templates, Sheet, Schedule
   },
   {
     group: 'Administration',
-    items: NAV.slice(11), // Settings, Logs
+    items: NAV.slice(7), // Settings
   },
 ];
 
@@ -95,20 +95,10 @@ function Sidebar() {
               className={({ isActive }) =>
                 'nav-item' + (isActive ? ' active' : '')
               }
-              title="Global Admin"
+              title="Clients"
             >
-              <Icon name="cog" size={17} className="ni-icon" />
-              <span className="ni-label">Global Admin</span>
-            </NavLink>
-            <NavLink
-              to="/health"
-              className={({ isActive }) =>
-                'nav-item' + (isActive ? ' active' : '')
-              }
-              title="System Health"
-            >
-              <Icon name="zap" size={17} className="ni-icon" />
-              <span className="ni-label">System Health</span>
+              <Icon name="users" size={17} className="ni-icon" />
+              <span className="ni-label">Clients</span>
             </NavLink>
           </div>
         </div>

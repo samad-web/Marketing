@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import { PhoneInput } from './PhoneInput';
 import { useApp } from '../lib/appContext';
-import { Api, type InspirationCategoryDTO } from '../lib/api';
+import { api, type InspirationCategoryDTO } from '../lib/api';
 import { extractError } from '../lib/useAsync';
 
 const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -21,7 +21,7 @@ export function NewClientModal({ onClose, onCreated }: { onClose: () => void; on
   const [err, setErr] = useState('');
 
   useEffect(() => {
-    Api.inspirationCategories().then(setCats).catch(() => setCats([]));
+    api.inspirationCategories().then(setCats).catch(() => setCats([]));
   }, []);
   const toggleCat = (id: string) =>
     setSelectedCats((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -31,7 +31,7 @@ export function NewClientModal({ onClose, onCreated }: { onClose: () => void; on
     if (!name.trim() || !effSlug) { setErr('Name is required'); return; }
     setBusy(true); setErr('');
     try {
-      const created = await Api.createClient({ name: name.trim(), slug: effSlug, timezone: tz, phone: phone.trim() || undefined, inspirationCategoryIds: selectedCats.length ? selectedCats : undefined });
+      const created = await api.createClient({ name: name.trim(), slug: effSlug, timezone: tz, phone: phone.trim() || undefined, inspirationCategoryIds: selectedCats.length ? selectedCats : undefined });
       await refetchClients();
       setClient(created);
       onCreated(`Created client “${created.name}”`);
