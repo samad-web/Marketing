@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { Icon } from '../components/Icon';
 import { Page, PageHead, Toolbar, SearchBox, Segmented, Toggle, Avatar, thS, tdS } from '../components/ui';
 import { AsyncBoundary, Empty } from '../components/Async';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
 import { api, type RecipientDTO } from '../lib/api';
@@ -40,6 +41,8 @@ export default function RecipientsView() {
   const [sel, setSel] = useState<Record<string, boolean>>({});
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', groupTag: '' });
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deletingId, setDeletingId] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const recipients = useAsync(() => api.recipients(client!.id), [client?.id]);
 
@@ -80,8 +83,32 @@ export default function RecipientsView() {
   };
   const deleteSelected = async () => {
     const ids = Object.entries(sel).filter(([, v]) => v).map(([k]) => k);
-    await Promise.all(ids.map((id) => api.deleteRecipient(client.id, id)));
-    setSel({}); recipients.refetch();
+    setDeletingId('bulk');
+    try {
+      await Promise.all(ids.map((id) => api.deleteRecipient(client.id, id)));
+      toast(`Deleted ${ids.length} recipient${ids.length > 1 ? 's' : ''}`);
+      setSel({});
+      recipients.refetch();
+    } catch (e) {
+      toast(extractError(e), { type: 'error' });
+    } finally {
+      setDeletingId('');
+    }
+  };
+
+  const handleDeleteRecipient = async () => {
+    if (!confirmDelete) return;
+    setDeletingId(confirmDelete.id);
+    try {
+      await api.deleteRecipient(client.id, confirmDelete.id);
+      toast(`Deleted ${confirmDelete.name}`);
+      recipients.refetch();
+    } catch (e) {
+      toast(extractError(e), { type: 'error' });
+    } finally {
+      setDeletingId('');
+      setConfirmDelete(null);
+    }
   };
 
   return (
@@ -159,7 +186,7 @@ export default function RecipientsView() {
                       <td style={tdS()}>{r.groupTag ? <span className="pill" style={{ background: `color-mix(in oklab, ${clientColor(r.groupTag)} 14%, transparent)`, color: clientColor(r.groupTag) }}>{r.groupTag}</span> : <span style={{ color: 'var(--ink-3)' }}>—</span>}</td>
                       <td style={tdS()}><span style={{ color: 'var(--ink-3)', fontFamily: 'var(--font-mono)', fontSize: 12 }}>{fmtDate(r.lastSentAt)}</span></td>
                       <td style={{ ...tdS(), textAlign: 'center' }}><Toggle on={r.active} onClick={() => toggleActive(r)} /></td>
-                      <td style={tdS()}><button className="icon-btn" style={{ width: 30, height: 30 }} onClick={async () => { await api.deleteRecipient(client.id, r.id); recipients.refetch(); }} title="Delete"><Icon name="x" size={15} /></button></td>
+                      <td style={tdS()}><button className="icon-btn" style={{ width: 30, height: 30 }} onClick={() => setConfirmDelete({ id: r.id, name: r.name })} title="Delete"><Icon name="x" size={15} /></button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -169,6 +196,18 @@ export default function RecipientsView() {
           );
         }}
       </AsyncBoundary>
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title="Delete recipient?"
+        description={`Remove ${confirmDelete?.name} from the contact list.`}
+        actionLabel="Delete"
+        cancelLabel="Cancel"
+        isDangerous={true}
+        isLoading={deletingId === confirmDelete?.id}
+        onConfirm={handleDeleteRecipient}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </Page>
   );
 }

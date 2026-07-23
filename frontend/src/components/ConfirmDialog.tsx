@@ -6,6 +6,7 @@
 
 import { ReactNode } from 'react';
 import { Icon } from './Icon';
+import { Spinner } from './Spinner';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -36,6 +37,7 @@ export function ConfirmDialog({
 
   const handleKeydown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') onCancel();
+    if (e.key === 'Enter' && !isLoading) onConfirm();
   };
 
   return (
@@ -137,7 +139,7 @@ export function ConfirmDialog({
           >
             {isLoading ? (
               <>
-                <span style={{ animation: 'spin 1s linear infinite' }}>⏳</span>
+                <Spinner size={14} />
                 {actionLabel}
               </>
             ) : (

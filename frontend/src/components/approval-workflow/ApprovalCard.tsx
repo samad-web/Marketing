@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import type { Approval } from '../../types/approval';
 import { api } from '../../lib/api';
+import { Icon } from '../Icon';
+import { Spinner } from '../Spinner';
+import { useApp } from '../../lib/appContext';
 import CommentsPanel from './CommentsPanel';
 
 interface ApprovalCardProps {
@@ -9,16 +12,18 @@ interface ApprovalCardProps {
 }
 
 export default function ApprovalCard({ approval, onUpdate }: ApprovalCardProps) {
+  const { user } = useApp();
   const [loading, setLoading] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
 
   async function handleApprove() {
+    if (!user?.id) return;
     setLoading(true);
     try {
       await api.post(`/clients/${approval.clientId}/approvals/${approval.id}/approve`, {
-        userId: 'current-user-id',
+        userId: user.id,
       });
       onUpdate();
     } catch (error) {
@@ -29,11 +34,11 @@ export default function ApprovalCard({ approval, onUpdate }: ApprovalCardProps) 
   }
 
   async function handleReject() {
-    if (!rejectReason.trim()) return;
+    if (!rejectReason.trim() || !user?.id) return;
     setLoading(true);
     try {
       await api.post(`/clients/${approval.clientId}/approvals/${approval.id}/reject`, {
-        userId: 'current-user-id',
+        userId: user.id,
         reason: rejectReason,
       });
       setShowRejectModal(false);
@@ -86,21 +91,22 @@ export default function ApprovalCard({ approval, onUpdate }: ApprovalCardProps) 
               className="btn btn-sm btn-outline"
               disabled={loading}
             >
-              💬 Comments
+              <Icon name="message-circle" size={14} />Comments
             </button>
             <button
               onClick={() => setShowRejectModal(true)}
               className="btn btn-sm btn-error"
               disabled={loading}
             >
-              ✕ Reject
+              <Icon name="x" size={14} />Reject
             </button>
             <button
               onClick={handleApprove}
               className="btn btn-sm btn-success"
               disabled={loading}
             >
-              {loading ? '⟳ Approving...' : '✓ Approve'}
+              {loading ? <Spinner size={14} /> : <Icon name="check" size={14} />}
+              {loading ? 'Approving...' : 'Approve'}
             </button>
           </div>
         )}
@@ -111,7 +117,7 @@ export default function ApprovalCard({ approval, onUpdate }: ApprovalCardProps) 
               className="btn btn-sm btn-primary"
               disabled={loading}
             >
-              🚀 Publish Now
+              <Icon name="send" size={14} />Publish Now
             </button>
           </div>
         )}

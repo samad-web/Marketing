@@ -42,7 +42,7 @@ export function NewClientModal({ onClose, onCreated }: { onClose: () => void; on
   const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6 };
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', padding: 20 }}>
-      <div onClick={(e) => e.stopPropagation()} className="card rise" style={{ width: 420, maxWidth: '100%', padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div onClick={(e) => e.stopPropagation()} className="card rise" style={{ width: 'min(420px, 90vw)', maxWidth: '100%', padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Icon name="plus" size={18} style={{ color: 'var(--brand)' }} />
           <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, flex: 1 }}>New client</div>

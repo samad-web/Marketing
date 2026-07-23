@@ -60,13 +60,8 @@ export default function PostersView() {
     toast(`Exported ${posterIds.length} posters to CSV`, { type: 'success' });
   };
 
-  const duplicateSelected = async () => {
-    toast('Duplicate feature coming soon. Feature ready in backend.', { type: 'info' });
-  };
-
-  const archiveSelected = async () => {
-    toast('Archive feature coming soon. Feature ready in backend.', { type: 'info' });
-  };
+  // Duplicate and Archive features coming in future release
+  // Disabled for now
 
   return (
     <Page>
@@ -89,10 +84,10 @@ export default function PostersView() {
             <span style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600 }}>{selCount} selected</span>
             <button className="btn btn-ghost btn-sm" onClick={() => setSel({})}>Clear</button>
             <div style={{ display: 'flex', gap: 6 }}>
-              <button className="btn btn-ghost btn-sm" onClick={duplicateSelected} title="Duplicate selected"><Icon name="copy" size={14} />Duplicate</button>
+              <button className="btn btn-ghost btn-sm" disabled title="Duplicate (coming soon)"><Icon name="copy" size={14} />Duplicate</button>
               <button className="btn btn-ghost btn-sm" onClick={exportCSV} title="Export as CSV"><Icon name="download" size={14} />CSV</button>
               <button className="btn btn-pop btn-sm" onClick={downloadSelected}><Icon name="download" size={14} />ZIP</button>
-              <button className="btn btn-ghost btn-sm" onClick={archiveSelected} title="Archive selected"><Icon name="archive" size={14} />Archive</button>
+              <button className="btn btn-ghost btn-sm" disabled title="Archive (coming soon)"><Icon name="archive" size={14} />Archive</button>
             </div>
           </>}
         </div>
