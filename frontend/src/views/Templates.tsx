@@ -134,9 +134,9 @@ function CreateTemplateModal({ clientId, onBack, toast }: { clientId: string; on
 
       const response = await api.createTemplate(clientId, {
         name,
-        layersJson: defaultLayers,
+        layers: defaultLayers,
         defaultFormats: formats,
-        safeZoneJson: { top: 0.07, left: 0.07, right: 0.07, bottom: 0.07 },
+        safeZone: { top: 7, right: 7, bottom: 7, left: 7 },
       });
 
       toast('Template created successfully', { type: 'success' });

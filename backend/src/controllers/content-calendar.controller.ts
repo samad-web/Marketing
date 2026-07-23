@@ -48,10 +48,15 @@ export async function scheduleContent(req: Request, res: Response) {
   try {
     const { clientId } = req.params;
     const content = await CalendarService.scheduleContent(clientId, req.body);
-    res.json({ success: true, data: content });
+    res.status(201).json({ success: true, data: content });
   } catch (error: any) {
     logger.error('Error scheduling content', { error: error.message });
-    res.status(500).json({ error: error.message });
+    // Conflict errors (duplicate scheduling) should return 409
+    if (error.message && error.message.includes('already scheduled')) {
+      res.status(409).json({ error: error.message });
+    } else {
+      res.status(500).json({ error: error.message });
+    }
   }
 }
 
@@ -80,7 +85,12 @@ export async function updateScheduledContent(req: Request, res: Response) {
     res.json({ success: true, data: content });
   } catch (error: any) {
     logger.error('Error updating scheduled content', { error: error.message });
-    res.status(500).json({ error: error.message });
+    // Conflict errors should return 409
+    if (error.message && error.message.includes('already scheduled')) {
+      res.status(409).json({ error: error.message });
+    } else {
+      res.status(500).json({ error: error.message });
+    }
   }
 }
 

@@ -26,6 +26,21 @@ export async function scheduleContent(clientId: string, data: Partial<ScheduledC
     new Date(data.scheduledDate!).getFullYear()
   );
 
+  // Check for conflicts: another post scheduled for the same date
+  const existing = await prisma.scheduledContent.findFirst({
+    where: {
+      clientId,
+      scheduledDate: data.scheduledDate!,
+      status: { in: ['draft', 'scheduled', 'sent'] }, // Don't count deleted/failed
+    },
+  });
+
+  if (existing) {
+    const errorMsg = `Content already scheduled for ${data.scheduledDate?.toISOString().split('T')[0]} (${existing.title})`;
+    logger.warn('Conflict detected when scheduling content', { clientId, existingId: existing.id, newDate: data.scheduledDate });
+    throw new Error(errorMsg);
+  }
+
   const content = await prisma.scheduledContent.create({
     data: {
       clientId,
@@ -56,6 +71,28 @@ export async function getScheduledContent(clientId: string, startDate: Date, end
 }
 
 export async function updateScheduledContent(contentId: string, data: Partial<ScheduledContent>): Promise<ScheduledContent> {
+  // If rescheduling to a new date, check for conflicts
+  if (data.scheduledDate) {
+    const current = await prisma.scheduledContent.findUnique({ where: { id: contentId } });
+    if (current && current.scheduledDate !== data.scheduledDate) {
+      // Check if another post exists on the new date
+      const conflict = await prisma.scheduledContent.findFirst({
+        where: {
+          clientId: current.clientId,
+          scheduledDate: data.scheduledDate,
+          id: { not: contentId }, // Exclude current content
+          status: { in: ['draft', 'scheduled', 'sent'] },
+        },
+      });
+
+      if (conflict) {
+        const errorMsg = `Content already scheduled for ${data.scheduledDate.toISOString().split('T')[0]} (${conflict.title})`;
+        logger.warn('Conflict detected when rescheduling', { contentId, existingId: conflict.id, newDate: data.scheduledDate });
+        throw new Error(errorMsg);
+      }
+    }
+  }
+
   return prisma.scheduledContent.update({
     where: { id: contentId },
     data: { ...data, updatedAt: new Date() },
