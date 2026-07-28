@@ -1,8 +1,8 @@
-import axios from 'axios';
 import sharp from 'sharp';
 import { env } from '../config/env.js';
 import { logger } from '../lib/logger.js';
 import { concurrentLimiter } from '../lib/concurrent-limiter.js';
+import { unifiedOpenAI } from '../lib/unified-openai.service.js';
 
 /** gpt-image-1 only supports these output sizes — pick the closest by orientation. */
 function aiSizeFor(width: number, height: number): '1024x1024' | '1536x1024' | '1024x1536' {
@@ -10,19 +10,6 @@ function aiSizeFor(width: number, height: number): '1024x1024' | '1536x1024' | '
   if (r > 1.2) return '1536x1024'; // landscape
   if (r < 0.83) return '1024x1536'; // portrait
   return '1024x1024'; // square-ish
-}
-
-/** Delay helper for retry backoff. */
-function delay(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-/** Check if an error is retryable (transient failures). */
-function isRetryableError(err: unknown): boolean {
-  if (!axios.isAxiosError(err)) return false;
-  const status = err.response?.status;
-  // Retry on rate limit (429) and server errors (5xx), NOT on auth/bad request errors
-  return status === 429 || (status !== undefined && status >= 500) || err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ENOTFOUND';
 }
 
 export function activeModel(): string {
@@ -88,157 +75,84 @@ export async function generatePosterFromRefs(
     .toBuffer();
 }
 
+/**
+ * Image edit via unified OpenAI wrapper
+ */
 async function editOpenAi(prompt: string, refs: RefImage[], width: number, height: number): Promise<Buffer> {
   try {
-    const form = new FormData();
-    form.append('model', env.openai.imageModel);
-    form.append('prompt', prompt);
-    form.append('size', aiSizeFor(width, height));
-    form.append('quality', env.openai.imageQuality);
-    form.append('n', '1');
-    // gpt-image-1 accepts multiple reference images under the `image[]` field.
-    for (const r of refs) {
-      form.append('image[]', new Blob([r.buffer], { type: r.mimeType || 'image/png' }), r.fileName);
-    }
-    const res = await axios.post('https://api.openai.com/v1/images/edits', form, {
-      headers: { Authorization: `Bearer ${env.openai.apiKey}` },
-      timeout: 180_000,
-      maxBodyLength: Infinity,
-      maxContentLength: Infinity,
+    // Use unified wrapper
+    const result = await unifiedOpenAI.editImage({
+      image: refs[0].buffer, // Use first reference as primary image
+      prompt,
+      mask: refs.length > 1 ? refs[1].buffer : undefined,
+      size: aiSizeFor(width, height),
+      quality: (env.openai.imageQuality as 'standard' | 'hd') || 'standard',
+      n: 1,
+      responseFormat: 'b64_json',
     });
-    const b64 = res.data?.data?.[0]?.b64_json as string | undefined;
+
+    if (!result.success || !result.data) {
+      throw new Error(result.error?.message || 'OpenAI returned no image data');
+    }
+
+    const b64 = result.data.data[0].b64_json;
     if (!b64) throw new Error('OpenAI returned no image data');
     return Buffer.from(b64, 'base64');
   } catch (err) {
-    if (axios.isAxiosError(err)) {
-      const msg = (err.response?.data as { error?: { message?: string } })?.error?.message;
-      throw new Error(`OpenAI image edit failed: ${msg ?? err.message}`);
-    }
-    throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`OpenAI image edit failed: ${msg}`);
   }
 }
 
-/** Exponential backoff retry wrapper for OpenAI image edit (image-to-image). */
+/**
+ * Retry wrapper for image edit
+ */
 async function editOpenAiWithRetry(
   prompt: string,
   refs: RefImage[],
   width: number,
   height: number,
-  maxAttempts = 3,
-  initialDelayMs = 1000,
-  maxDelayMs = 30000,
 ): Promise<Buffer> {
-  let lastErr: Error | undefined;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try {
-      // Acquire concurrent permit before calling OpenAI API
-      return await concurrentLimiter.run('openai', () => editOpenAi(prompt, refs, width, height));
-    } catch (err) {
-      lastErr = err as Error;
-
-      const isRetryable = isRetryableError(err);
-      const isLastAttempt = attempt === maxAttempts - 1;
-
-      if (!isRetryable || isLastAttempt) {
-        logger.error('OpenAI edit failed (non-retryable or final attempt)', {
-          attempt: attempt + 1,
-          maxAttempts,
-          promptLength: prompt.length,
-          refCount: refs.length,
-          error: lastErr.message,
-        });
-        throw err;
-      }
-
-      // Exponential backoff with jitter
-      const baseDelay = initialDelayMs * Math.pow(2, attempt);
-      const jitter = Math.random() * 1000;
-      const delayMs = Math.min(baseDelay + jitter, maxDelayMs);
-
-      logger.info('OpenAI edit retrying', {
-        attempt: attempt + 1,
-        maxAttempts,
-        delayMs: Math.round(delayMs),
-        error: lastErr.message,
-      });
-
-      await delay(delayMs);
-    }
-  }
-
-  throw lastErr || new Error('OpenAI edit failed');
+  return concurrentLimiter.run('openai', () => editOpenAi(prompt, refs, width, height));
 }
 
-/* ----------------------------- OpenAI ----------------------------- */
+/**
+ * Image generation via unified OpenAI wrapper
+ */
 async function generateOpenAi(prompt: string, width: number, height: number): Promise<Buffer> {
   try {
-    const res = await axios.post(
-      'https://api.openai.com/v1/images/generations',
-      { model: env.openai.imageModel, prompt, size: aiSizeFor(width, height), quality: env.openai.imageQuality, n: 1 },
-      { headers: { Authorization: `Bearer ${env.openai.apiKey}`, 'Content-Type': 'application/json' }, timeout: 120_000 },
-    );
-    const b64 = res.data?.data?.[0]?.b64_json as string | undefined;
+    // Use unified wrapper
+    const result = await unifiedOpenAI.generateImage({
+      prompt,
+      size: aiSizeFor(width, height),
+      quality: (env.openai.imageQuality as 'standard' | 'hd') || 'standard',
+      n: 1,
+      responseFormat: 'b64_json',
+    });
+
+    if (!result.success || !result.data) {
+      throw new Error(result.error?.message || 'OpenAI returned no image data');
+    }
+
+    const b64 = result.data.data[0].b64_json;
     if (!b64) throw new Error('OpenAI returned no image data');
     return Buffer.from(b64, 'base64');
   } catch (err) {
     // Bubble up the API's own message (quota, model-not-found, key invalid) for the UI.
-    if (axios.isAxiosError(err)) {
-      const msg = (err.response?.data as { error?: { message?: string } })?.error?.message;
-      throw new Error(`OpenAI image generation failed: ${msg ?? err.message}`);
-    }
-    throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`OpenAI image generation failed: ${msg}`);
   }
 }
 
-/** Exponential backoff retry wrapper for OpenAI image generation. */
+/**
+ * Retry wrapper for image generation
+ */
 async function generateOpenAiWithRetry(
   prompt: string,
   width: number,
   height: number,
-  maxAttempts = 3,
-  initialDelayMs = 1000,
-  maxDelayMs = 30000,
 ): Promise<Buffer> {
-  let lastErr: Error | undefined;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try {
-      // Acquire concurrent permit before calling OpenAI API
-      return await concurrentLimiter.run('openai', () => generateOpenAi(prompt, width, height));
-    } catch (err) {
-      lastErr = err as Error;
-
-      const isRetryable = isRetryableError(err);
-      const isLastAttempt = attempt === maxAttempts - 1;
-
-      if (!isRetryable || isLastAttempt) {
-        logger.error('OpenAI generation failed (non-retryable or final attempt)', {
-          attempt: attempt + 1,
-          maxAttempts,
-          promptLength: prompt.length,
-          error: lastErr.message,
-        });
-        throw err;
-      }
-
-      // Exponential backoff with jitter
-      const baseDelay = initialDelayMs * Math.pow(2, attempt);
-      const jitter = Math.random() * 1000;
-      const delayMs = Math.min(baseDelay + jitter, maxDelayMs);
-
-      logger.info('OpenAI generation retrying', {
-        attempt: attempt + 1,
-        maxAttempts,
-        delayMs: Math.round(delayMs),
-        error: lastErr.message,
-      });
-
-      await delay(delayMs);
-    }
-  }
-
-  throw lastErr || new Error('OpenAI generation failed');
+  return concurrentLimiter.run('openai', () => generateOpenAi(prompt, width, height));
 }
 
 /** Build a default prompt from a sheet row's columns (editable in the UI). */

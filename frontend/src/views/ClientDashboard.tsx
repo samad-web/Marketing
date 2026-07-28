@@ -12,7 +12,7 @@ import { RecommendationCard } from '../components/RecommendationCard';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
 import { api, type PosterSetDTO, type SendLogDTO, type SyncLogDTO } from '../lib/api';
-import { campaignFromSet, clientColor } from '../lib/data';
+import { posterAsPresentation, clientColor } from '../lib/data';
 import { MOCK_TASKS, MOCK_RECOMMENDATIONS } from '../lib/mockData/workspace';
 import { useState } from 'react';
 
@@ -160,7 +160,7 @@ function Dashboard() {
           {(s) => (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {s.upcoming.map((u: PosterSetDTO, i: number) => {
-                const c = campaignFromSet(u);
+                const c = posterAsPresentation(u);
                 return (
                   <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '11px 0', borderTop: i ? '1px solid var(--line)' : 'none' }}>
                     <div style={{ minWidth: 0, flex: 1 }}>

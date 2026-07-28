@@ -18,7 +18,7 @@ export function AdminView() {
 
   const openClient = (id: string) => {
     const c = clients.find((x) => x.id === id);
-    if (c) { setClient(c); navigate('/dashboard'); }
+    if (c) { setClient(c); navigate(`/clients/${id}/dashboard`); }
   };
 
   return (

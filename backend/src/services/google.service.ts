@@ -31,7 +31,7 @@ export function authForClient(client: {
       env.google.oauthRedirectUri,
     );
     oauth.setCredentials({ refresh_token: decryptSecret(client.googleOAuthRefreshToken) });
-    return oauth;
+    return oauth as any;
   }
   return serviceAccountAuth();
 }
@@ -43,8 +43,8 @@ export function serviceAccountAuth(): Auth.GoogleAuth {
   if (!keyFile || !fs.existsSync(keyFile)) {
     logger.warn('Google service account JSON not configured — Sheets/Drive calls will fail until set');
   }
-  cachedSA = new google.auth.GoogleAuth({ keyFile, scopes: SCOPES });
-  return cachedSA;
+  cachedSA = new google.auth.GoogleAuth({ keyFile, scopes: SCOPES }) as any;
+  return cachedSA!;
 }
 
 /** OAuth2 client used for the per-client consent flow. */

@@ -43,14 +43,10 @@ export async function verifySelf(req: Request, res: Response, next: NextFunction
   }
 
   try {
-    // Verify client exists and user has access
-    const client = await prisma.companyInfo.findFirst({
-      where: {
-        id: req.clientId,
-        // In a real multi-tenant app, add a user-client relationship check here
-        // For now, assume all authenticated users can access all clients (simplified)
-        // In production: check if user.id is in client.allowedUserIds or similar
-      },
+    // Verify client exists
+    const client = await prisma.companyInfo.findUnique({
+      where: { id: req.clientId },
+      select: { id: true },
     });
 
     if (!client) {
@@ -72,6 +68,51 @@ export async function verifySelf(req: Request, res: Response, next: NextFunction
       );
 
       throw new TenantIsolationError('Client not found or access denied');
+    }
+
+    // CRITICAL: Verify user has permission to access this client
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: {
+        id: true,
+        role: true,
+        clientIds: true,
+      },
+    });
+
+    if (!user) {
+      throw new TenantIsolationError('User not found');
+    }
+
+    // Admins have global access; other users must have explicit client permission
+    const hasAccess = user.role === 'Admin' || user.clientIds.includes(req.clientId);
+
+    if (!hasAccess) {
+      logger.warn('Tenant isolation violation - user not authorized for client', {
+        userId: req.user.id,
+        clientId: req.clientId,
+        userRole: user.role,
+        userClients: user.clientIds,
+        ip: req.ip,
+      });
+
+      await auditLogger.logFailure(
+        AuditAction.PERMISSION_DENIED,
+        {
+          userId: req.user.id,
+          clientId: req.clientId,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+          metadata: {
+            userRole: user.role,
+            userClients: user.clientIds,
+            attemptedClient: req.clientId,
+          },
+        },
+        new Error('User not authorized for this client'),
+      );
+
+      throw new TenantIsolationError('You do not have access to this client');
     }
 
     next();
@@ -109,36 +150,41 @@ export function verifyResourceAccess(
     const resourceId = getResourceId(req);
 
     try {
-      // Verify resource belongs to the client
+      // Verify resource belongs to the CLIENT being accessed (not just that it exists)
       let resourceExists = false;
+      let belongsToClient = false;
 
       if (resourceType === 'PosterSet') {
         const resource = await prisma.posterSet.findUnique({
           where: { id: resourceId },
-          select: { id: true },
+          select: { id: true, clientId: true },
         });
         resourceExists = !!resource;
+        belongsToClient = resource?.clientId === req.clientId;
       } else if (resourceType === 'Template') {
         const resource = await prisma.posterTemplate.findUnique({
           where: { id: resourceId },
-          select: { id: true },
+          select: { id: true, clientId: true },
         });
         resourceExists = !!resource;
+        belongsToClient = resource?.clientId === req.clientId;
       } else if (resourceType === 'Recipient') {
         const resource = await prisma.recipient.findUnique({
           where: { id: resourceId },
-          select: { id: true },
+          select: { id: true, clientId: true },
         });
         resourceExists = !!resource;
+        belongsToClient = resource?.clientId === req.clientId;
       } else if (resourceType === 'ScheduledContent') {
         const resource = await prisma.scheduledContent.findUnique({
           where: { id: resourceId },
-          select: { id: true },
+          select: { id: true, clientId: true },
         });
         resourceExists = !!resource;
+        belongsToClient = resource?.clientId === req.clientId;
       }
 
-      if (!resourceExists) {
+      if (!resourceExists || !belongsToClient) {
         logger.warn('Tenant isolation violation - resource not found', {
           userId: req.user.id,
           clientId: req.clientId,

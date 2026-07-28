@@ -68,19 +68,37 @@ export type Env = typeof env;
  * default admin password). Called once at startup.
  */
 function assertProductionSecrets(): void {
-  if (env.nodeEnv !== 'production') return;
+  if (env.nodeEnv !== 'production') {
+    console.warn('⚠️  RUNNING IN DEVELOPMENT MODE - Some security restrictions are relaxed');
+    return;
+  }
+
+  console.info('🔐 Production mode detected - enforcing security requirements');
+
   const insecure: string[] = [];
   if (env.jwtSecret === 'dev-secret-change-me') insecure.push('JWT_SECRET');
   if (env.encryptionKey === '0'.repeat(64)) insecure.push('ENCRYPTION_KEY (weak default detected)');
   if (env.admin.password === 'change-me') insecure.push('ADMIN_PASSWORD');
-  if (env.corsOrigins.length === 0) insecure.push('CORS_ORIGINS');
+  if (env.corsOrigins.length === 0) insecure.push('CORS_ORIGINS (permissive CORS detected)');
   if (!env.webhookSecret || env.webhookSecret === '') insecure.push('WEBHOOK_SECRET (cannot be empty)');
+
+  // Warn (but don't fail) if CORS is not explicitly configured
+  if (env.corsOrigins.length === 0 && env.nodeEnv === 'production') {
+    console.error(
+      '❌ CORS_ORIGINS not configured for production! ' +
+      'This allows any origin to call the API. Set CORS_ORIGINS to a comma-separated list of trusted domains.',
+    );
+    insecure.push('CORS_ORIGINS');
+  }
+
   if (insecure.length) {
     throw new Error(
-      `Refusing to start in production with insecure default(s): ${insecure.join(', ')}. ` +
+      `❌ Refusing to start in production with insecure default(s): ${insecure.join(', ')}. ` +
         'Set each to a strong, unique value. For ENCRYPTION_KEY, generate a random 64-char hex string.',
     );
   }
+
+  console.info('✅ All production security requirements verified');
 }
 
 assertProductionSecrets();

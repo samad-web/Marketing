@@ -3,6 +3,17 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import type { Client } from '@prisma/client';
 import { env } from '../config/env.js';
 import { concurrentLimiter } from '../lib/concurrent-limiter.js';
+import { withRetry, RETRY_PRESETS } from '../lib/api-retry.js';
+import { getOrCreateCircuitBreaker } from '../lib/circuit-breaker.js';
+import { logger } from '../lib/logger.js';
+
+// Circuit breaker for Evolution API
+const evolutionCircuitBreaker = getOrCreateCircuitBreaker({
+  name: 'evolution-api',
+  failureThreshold: 5,
+  successThreshold: 2,
+  timeout: 60000,
+});
 
 export interface EvolutionConfig {
   url: string;
@@ -69,23 +80,32 @@ export interface SendResult {
   error?: string;
 }
 
-/** POST {url}/message/sendMedia/{instance}. */
+/** POST {url}/message/sendMedia/{instance}.
+ *  With retry wrapper and circuit breaker for resilience.
+ */
 async function sendMediaInternal(cfg: EvolutionConfig, input: SendMediaInput): Promise<SendResult> {
   const started = Date.now();
   try {
-    const res = await axios.post(
-      `${cfg.url}/message/sendMedia/${cfg.instance}`,
-      buildPayload(input),
-      { headers: { apikey: cfg.apiKey, 'Content-Type': 'application/json' }, timeout: 15_000 },
+    const res = await evolutionCircuitBreaker.execute(() =>
+      withRetry(
+        () => axios.post(
+          `${cfg.url}/message/sendMedia/${cfg.instance}`,
+          buildPayload(input),
+          { headers: { apikey: cfg.apiKey, 'Content-Type': 'application/json' }, timeout: 15_000 },
+        ),
+        { ...RETRY_PRESETS.evolution, name: 'EvolutionSendMedia' }
+      )
     );
     return { ok: res.status < 400, status: res.status, latencyMs: Date.now() - started };
   } catch (err) {
     const status = axios.isAxiosError(err) ? err.response?.status ?? 0 : 0;
-    return { ok: false, status, latencyMs: Date.now() - started, error: String(err) };
+    const latencyMs = Date.now() - started;
+    logger.warn('Evolution sendMedia failed', { status, latencyMs, error: String(err) });
+    return { ok: false, status, latencyMs, error: String(err) };
   }
 }
 
-/** Send media with rate limiting (max 20 concurrent requests). */
+/** Send media with rate limiting (max 20 concurrent requests) and resilience wrappers. */
 export async function sendMedia(cfg: EvolutionConfig, input: SendMediaInput): Promise<SendResult> {
   return concurrentLimiter.run('evolution-api', () => sendMediaInternal(cfg, input));
 }

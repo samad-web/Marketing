@@ -8,6 +8,7 @@ import { QualityChecker } from '../components/QualityChecker';
 import { Page, PageHead, Card } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { Empty, Loading, ErrorState } from '../components/Async';
+import { EmptyState } from '../components/EmptyState';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
 import { api, cacheUrl, type Frequency, type SocialFormatDTO, type PosterSetDTO, type SheetEntryDTO } from '../lib/api';
@@ -61,7 +62,23 @@ export default function AiStudioView() {
   const formats = useAsync(() => api.formats(), [], { key: 'formats' });
   const stats = useAsync(() => api.stats(), [], { key: 'stats' });
 
-  if (!client) return <Empty label="Create a client to get started." />;
+  if (!client) {
+    return (
+      <Page>
+        <PageHeader title="AI Studio" description="No client selected" />
+        <EmptyState
+          icon="users"
+          title="No client selected"
+          description="Pick a client from the Clients Hub to generate AI posters."
+          primaryAction={{
+            label: 'Go to Clients',
+            icon: 'users',
+            onClick: () => navigate('/admin'),
+          }}
+        />
+      </Page>
+    );
+  }
   if (formats.loading || stats.loading) return <Loading />;
   if (formats.error) return <ErrorState message={formats.error} onRetry={formats.refetch} />;
 

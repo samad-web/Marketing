@@ -177,6 +177,11 @@ model Client {
   approvals         Approval[]
   notificationPrefs NotificationPreference?
 
+  // Phase 3: Brand Memory & AI Intelligence
+  brandMemories     BrandMemory[]
+  generationContexts GenerationContext[]
+  brainState        BrainState?
+
   @@index([slug])
 }
 
@@ -1154,5 +1159,103 @@ model NotificationPreference {
   updatedAt    DateTime @updatedAt
 
   @@unique([clientId])
+}
+
+/* ============================================================
+   PHASE 3: Brand Memory & AI Intelligence Layer
+   ============================================================ */
+
+// AI Memory Store — Persistent learning from generations
+model BrandMemory {
+  id              String   @id @default(cuid())
+  clientId        String
+  client          Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  // Memory category
+  memoryType      String   // "color", "font", "layout", "cta", "image_style", "prompt_fragment", "keyword", "writing_style"
+
+  // The learned value
+  value           String   // The actual value learned (hex color, font name, layout description, etc)
+  description     String?  // Human-readable description of this memory
+
+  // Confidence and scoring
+  confidenceScore Decimal  @default(0.5) // 0.0 - 1.0, higher = more confident this is correct
+  usageCount      Int      @default(1)   // How many times this memory has been used
+  successCount    Int      @default(0)   // How many times this memory led to approved/successful generation
+  failureCount    Int      @default(0)   // How many times this memory was rejected/edited
+
+  // Context metadata
+  sourceType      String   // "approved_poster", "quality_history", "user_feedback", "pattern_detected"
+  sourceId        String?  // Reference to PosterSet, quality record, etc
+
+  // Temporal tracking
+  discoveredAt    DateTime @default(now())
+  lastUsedAt      DateTime?
+  lastSuccessAt   DateTime?
+
+  // Status
+  isActive        Boolean  @default(true)
+  isPinned        Boolean  @default(false) // Founder-marked as important
+
+  @@index([clientId, memoryType])
+  @@index([clientId, isActive])
+  @@index([clientId, confidenceScore])
+}
+
+// Generation Context — Stores the full context used for each generation
+model GenerationContext {
+  id                String   @id @default(cuid())
+  clientId          String
+  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  // Input
+  userPrompt        String
+  generationMode    String   // "template", "ai", "inspiration"
+  selectedFormats   String[] // Format IDs
+
+  // Context components used
+  brandKitId        String?  // Brand Kit state snapshot
+  promptTemplateId  String?  // Template used
+  brandMemoriesUsed String[] // Memory IDs that were included
+
+  // Built context
+  optimizedPrompt   String   // Final prompt sent to OpenAI
+  contextScore      Decimal? // How complete/confident the context was (0-1)
+
+  // Generation outcome
+  posterSetId       String?  // Resulting generation
+  qualityScore      Decimal? // Final quality score
+  userApproved      Boolean? // Did founder approve the result
+  userFeedback      String?  // "approved", "edited", "regenerated", "rejected"
+
+  // Timing
+  generationDurationMs Int?
+  createdAt         DateTime @default(now())
+
+  @@index([clientId, createdAt])
+  @@index([generationMode])
+}
+
+// Brain State — Tracks overall AI memory health per client
+model BrainState {
+  id              String   @id @default(cuid())
+  clientId        String   @unique
+  client          Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  // Memory statistics
+  totalMemories   Int      @default(0)
+  activeMemories  Int      @default(0)
+  avgConfidence   Decimal  @default(0.5)
+
+  // Learning statistics
+  generationsAnalyzed Int  @default(0)
+  memoriesDiscovered  Int  @default(0)
+  successRate     Decimal  @default(0.5) // % of generations that were approved
+
+  // Health metrics
+  lastLearningAt  DateTime?
+  nextLearningSuggestion String? // AI recommendation for what to improve
+
+  updatedAt       DateTime @updatedAt
 }
 

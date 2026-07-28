@@ -55,10 +55,11 @@ export function startCron() {
       }
 
       try {
+        // Task 5: Dispatch Reliability - increased to 3 attempts
         await dispatchQueue.add(
           'dispatch',
           { posterSetId: set.id, occurrenceTs: ts },
-          { jobId: occurrenceKey(set.id, ts), attempts: 1 },
+          { jobId: occurrenceKey(set.id, ts), attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
         );
         // advance to the occurrence strictly after the one we just fired
         const anchor = set.scheduledFor ?? set.nextFireAt;
@@ -102,10 +103,11 @@ export function startCron() {
       }
 
       try {
+        // Task 5: Dispatch Reliability - increased to 3 attempts
         await dispatchQueue.add(
           'dispatch',
           { assetScheduleId: sched.id, occurrenceTs: ts },
-          { jobId: occurrenceKey(sched.id, ts), attempts: 1 },
+          { jobId: occurrenceKey(sched.id, ts), attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
         );
         const anchor = sched.scheduledFor ?? sched.nextFireAt;
         const next = nextFire(anchor, sched.frequency as Frequency, sched.nextFireAt);

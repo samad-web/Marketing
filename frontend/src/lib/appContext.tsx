@@ -46,11 +46,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const loadClients = useCallback(async () => {
     const list = await api.clients();
     setClients(list);
+
+    // Extract client ID/slug from current URL path (/clients/:clientId/...)
+    const pathMatch = window.location.pathname.match(/\/clients\/([^\/]+)/);
+    const routeClientId = pathMatch ? pathMatch[1] : null;
+
     setClient((cur: ClientDTO | null) => {
+      if (routeClientId) {
+        // Explicit route: match client or return null (no silent list[0] fallback)
+        const matched = list.find((c: ClientDTO) => c.id === routeClientId || c.slug === routeClientId);
+        if (matched) {
+          localStorage.setItem('ps_client', matched.id);
+          return matched;
+        }
+        return null;
+      }
+
+      // Un-scoped route: check saved client in localStorage or current state
       const saved = localStorage.getItem('ps_client');
-      return list.find((c: ClientDTO) => c.id === (cur?.id ?? saved)) ?? list[0] ?? null;
+      const foundSaved = list.find((c: ClientDTO) => c.id === (cur?.id ?? saved));
+      return foundSaved ?? null;
     });
   }, []);
+
+  // Sync client state when browser navigation or popstate changes URL
+  useEffect(() => {
+    const syncClientFromUrl = () => {
+      if (clients.length === 0) return;
+      const pathMatch = window.location.pathname.match(/\/clients\/([^\/]+)/);
+      const routeClientId = pathMatch ? pathMatch[1] : null;
+      if (routeClientId) {
+        const matched = clients.find((c: ClientDTO) => c.id === routeClientId || c.slug === routeClientId);
+        setClient(matched ?? null);
+      }
+    };
+    window.addEventListener('popstate', syncClientFromUrl);
+    return () => window.removeEventListener('popstate', syncClientFromUrl);
+  }, [clients]);
 
   // restore session on boot
   useEffect(() => {

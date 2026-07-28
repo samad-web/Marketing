@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { api } from './routes/index.js';
+import systemRoutes from './routes/system.js';
 import { errorHandler } from './middleware/index.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { serveCache } from './controllers/posters.controller.js';
@@ -49,6 +50,9 @@ export function createApp() {
   app.get('/cache/:posterId', wrap(serveCache));
   // inspiration reference images (HMAC-token gated, served to <img> thumbnails)
   app.get('/inspirations/:inspirationId/raw', wrap(serveInspiration));
+
+  // System health and metrics endpoints (unprotected, but should be behind firewall in production)
+  app.use('/system', systemRoutes);
 
   app.use('/api', api);
 

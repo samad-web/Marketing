@@ -26,6 +26,15 @@ import * as approvalController from '../controllers/approval.controller.js';
 import * as brandKitController from '../controllers/brand-kit.controller.js';
 import * as contentCalendarController from '../controllers/content-calendar.controller.js';
 import * as bulkGeneratorController from '../controllers/bulk-generator.controller.js';
+import { brandKitEnhancedController } from '../controllers/brand-kit-enhanced.controller.js';
+import { qualityTrackerController } from '../controllers/quality-tracker.controller.js';
+import { smartCalendarEnhancedController } from '../controllers/smart-calendar-enhanced.controller.js';
+import { promptTemplatesController } from '../controllers/prompt-templates.controller.js';
+import { jobQueueController } from '../controllers/job-queue.controller.js';
+import { orchestratorController } from '../controllers/brand-memory-orchestrator.controller.js';
+import memoryExplorerRouter from '../controllers/memory-explorer.controller.js';
+import { aiAnalyticsController } from '../controllers/ai/ai-analytics.controller.js';
+import { aiCopilotController } from '../controllers/ai/ai-copilot.controller.js';
 
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 }, storage: multer.memoryStorage() });
 export const api = Router();
@@ -111,6 +120,7 @@ c.post('/posters/:posterId/send-now', wrap(posters.sendNow));
 
 c.get('/poster-sets/:setId', wrap(posters.getSet));
 c.patch('/poster-sets/:setId/schedule', wrap(posters.updateSetSchedule));
+c.post('/poster-sets/:setId/reset', wrap(posters.resetSetSchedule));
 c.get('/poster-sets/:setId/download', wrap(posters.downloadSet));
 c.delete('/poster-sets/:setId', wrap(posters.deleteSet));
 
@@ -296,3 +306,82 @@ api.get('/ai/v1/learning/colors', requireAuth, wrap(learningEngineController.get
 api.get('/ai/v1/learning/insights', requireAuth, wrap(learningEngineController.getLatestInsights));
 api.get('/ai/v1/learning/insights-by-type', requireAuth, wrap(learningEngineController.getInsightsByType));
 api.get('/ai/v1/learning/trends', requireAuth, wrap(learningEngineController.getPerformanceTrends));
+
+/* ---- ENHANCED FEATURES (Phase 2) ---- */
+
+/* ---- Brand Kit Enhanced: Versioning & History ---- */
+c.get('/brand-kit/history', wrap(brandKitEnhancedController.getHistory));
+c.post('/brand-kit/versions', wrap(brandKitEnhancedController.createVersion));
+c.get('/brand-kit/versions', wrap(brandKitEnhancedController.getVersions));
+c.post('/brand-kit/versions/:versionId/restore', wrap(brandKitEnhancedController.restoreVersion));
+c.post('/brand-kit/validate', wrap(brandKitEnhancedController.validateBrandKit));
+c.get('/brand-kit/summary', wrap(brandKitEnhancedController.getSummary));
+
+/* ---- Quality Tracking & Trending ---- */
+c.get('/quality/trends/:metric', wrap(qualityTrackerController.getQualityTrend));
+c.get('/quality/distribution', wrap(qualityTrackerController.getQualityDistribution));
+c.get('/quality/by-method', wrap(qualityTrackerController.getQualityByMethod));
+c.get('/quality/lowest', wrap(qualityTrackerController.getLowestQuality));
+c.get('/quality/recommendations', wrap(qualityTrackerController.getRecommendations));
+c.get('/quality/report', wrap(qualityTrackerController.generateReport));
+c.post('/quality/record', wrap(qualityTrackerController.recordMetrics));
+
+/* ---- Smart Calendar Enhanced: AI Recommendations & Holidays ---- */
+c.get('/calendar/optimal-times', wrap(smartCalendarEnhancedController.getOptimalTimes));
+c.get('/calendar/holiday-suggestions', wrap(smartCalendarEnhancedController.getHolidaySuggestions));
+c.get('/calendar/content-gaps', wrap(smartCalendarEnhancedController.analyzeContentGaps));
+c.post('/calendar/optimize/:posterSetId', wrap(smartCalendarEnhancedController.optimizeSchedule));
+
+/* ---- Prompt Template Library & Cost Estimation ---- */
+c.get('/prompts/templates', wrap(promptTemplatesController.getTemplates));
+c.get('/prompts/industry-templates/:industry', wrap(promptTemplatesController.getIndustryTemplates));
+c.get('/prompts/top', wrap(promptTemplatesController.getTopTemplates));
+c.post('/prompts/templates', wrap(promptTemplatesController.createTemplate));
+c.post('/prompts/templates/:templateId/metrics', wrap(promptTemplatesController.updateMetrics));
+c.post('/prompts/save-successful', wrap(promptTemplatesController.saveSuccessful));
+api.post('/prompts/estimate-cost', requireAuth, wrap(promptTemplatesController.estimateCost));
+c.post('/prompts/estimate-bulk-cost', wrap(promptTemplatesController.estimateBulkCost));
+
+/* ---- Job Queue Management: Persistence & Recovery ---- */
+c.get('/jobs', wrap(jobQueueController.getClientJobs));
+api.get('/jobs/:jobId', requireAuth, wrap(jobQueueController.getJob));
+c.post('/jobs', wrap(jobQueueController.createJob));
+c.patch('/jobs/:jobId/progress', wrap(jobQueueController.updateProgress));
+c.post('/jobs/:jobId/pause', wrap(jobQueueController.pauseJob));
+c.post('/jobs/:jobId/resume', wrap(jobQueueController.resumeJob));
+c.post('/jobs/:jobId/cancel', wrap(jobQueueController.cancelJob));
+c.post('/jobs/:jobId/record-success', wrap(jobQueueController.recordSuccess));
+c.post('/jobs/:jobId/record-failure', wrap(jobQueueController.recordFailure));
+api.get('/jobs/queue/length', requireAuth, wrap(jobQueueController.getQueueLength));
+c.get('/jobs/can-start/:maxConcurrent', wrap(jobQueueController.canStartJob));
+api.post('/jobs/archive', requireAuth, requireRole('Admin'), wrap(jobQueueController.archiveOldJobs));
+
+/* ---- PHASE 3: Brand Memory & AI Intelligence (Chunk 1) ---- */
+
+/* ---- Brand Memory Orchestrator — Core Testing Endpoints ---- */
+c.post('/ai/orchestrator/generate', wrap(orchestratorController.generateWithMemory));
+c.post('/ai/orchestrator/generation/:contextId/outcome', wrap(orchestratorController.recordOutcome));
+c.get('/ai/orchestrator/status', wrap(orchestratorController.getStatus));
+
+/* ---- PHASE 3: Learning & Memory Management (Chunk 2 & 3) ---- */
+c.use(memoryExplorerRouter);
+
+/* ---- PHASE 9: AI Analytics Dashboard ---- */
+c.get('/analytics/dashboard', wrap(aiAnalyticsController.getExecutiveDashboard));
+c.get('/analytics/generations', wrap(aiAnalyticsController.getGenerationAnalytics));
+c.get('/analytics/memory', wrap(aiAnalyticsController.getBrandMemoryAnalytics));
+c.get('/analytics/prompts', wrap(aiAnalyticsController.getPromptAnalytics));
+c.get('/analytics/quality', wrap(aiAnalyticsController.getQualityAnalytics));
+c.get('/analytics/learning', wrap(aiAnalyticsController.getLearningAnalytics));
+c.get('/analytics/cost', wrap(aiAnalyticsController.getCostAnalytics));
+c.get('/analytics/performance', wrap(aiAnalyticsController.getPerformanceAnalytics));
+c.get('/analytics/pipeline-health', wrap(aiAnalyticsController.getPipelineHealth));
+c.get('/analytics/recommendations', wrap(aiAnalyticsController.getRecommendations));
+
+/* ---- PHASE 10: AI Copilot ---- */
+c.post('/copilot/:clientId/message', wrap(aiCopilotController.processMessage));
+c.post('/copilot/:clientId/generate-content', wrap(aiCopilotController.generateContent));
+c.post('/copilot/:clientId/analyse-prompt', wrap(aiCopilotController.analysePrompt));
+c.post('/copilot/:clientId/check-alignment', wrap(aiCopilotController.checkBrandAlignment));
+c.post('/copilot/:clientId/improve-content', wrap(aiCopilotController.improveContent));
+c.get('/copilot/:clientId/recommendations', wrap(aiCopilotController.getRecommendations));

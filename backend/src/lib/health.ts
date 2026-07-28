@@ -1,6 +1,7 @@
 import { prisma } from './prisma.js';
 import { redis } from './redis.js';
 import { logger } from './logger.js';
+import { getAllCircuitBreakers } from './circuit-breaker.js';
 
 export interface HealthStatus {
   status: 'healthy' | 'degraded' | 'unhealthy';
@@ -10,6 +11,11 @@ export interface HealthStatus {
     database: CheckStatus;
     redis: CheckStatus;
     memory: CheckStatus;
+    circuitBreakers: Record<string, { state: string; failureRate: number }>;
+  };
+  summary: {
+    totalChecks: number;
+    failedChecks: number;
   };
 }
 
@@ -81,9 +87,11 @@ export class HealthChecker {
       database: await this.checkDatabase(),
       redis: await this.checkRedis(),
       memory: this.checkMemory(),
+      circuitBreakers: this.getCircuitBreakerStatus(),
     };
 
-    const unhealthyChecks = Object.values(checks).filter(c => c.status === 'error');
+    const checkValues = Object.values(checks).filter(c => typeof c === 'object' && 'status' in c);
+    const unhealthyChecks = checkValues.filter(c => c.status === 'error');
     const status = unhealthyChecks.length === 0 ? 'healthy' : unhealthyChecks.length > 1 ? 'unhealthy' : 'degraded';
 
     return {
@@ -91,7 +99,25 @@ export class HealthChecker {
       timestamp: new Date().toISOString(),
       uptime: Date.now() - this.startTime,
       checks,
+      summary: {
+        totalChecks: checkValues.length,
+        failedChecks: unhealthyChecks.length,
+      },
     };
+  }
+
+  private getCircuitBreakerStatus(): Record<string, { state: string; failureRate: number }> {
+    const breakers = getAllCircuitBreakers();
+    const status: Record<string, { state: string; failureRate: number }> = {};
+
+    for (const [name, metrics] of Object.entries(breakers)) {
+      status[name] = {
+        state: metrics.state,
+        failureRate: metrics.failureRate,
+      };
+    }
+
+    return status;
   }
 }
 

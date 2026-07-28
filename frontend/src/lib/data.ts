@@ -1,7 +1,7 @@
 /* UI configuration + presentation helpers. No business mock data lives here —
    all clients, formats, templates, posters, recipients, logs, etc. come from
    the API (see lib/api.ts). PosterArt is a rendering component and needs a
-   campaign-shaped object; campaignFromSet() derives one from a PosterSet's
+   poster-presentation object; posterAsPresentation() derives one from a PosterSet's
    stored variables, and SAMPLE is a neutral placeholder for decorative
    template/format thumbnails. */
 
@@ -9,7 +9,7 @@ import type { PosterSetDTO } from './api';
 
 export type TemplateStyle = 'banner' | 'split' | 'spot' | 'mono';
 
-export interface Campaign {
+export interface PosterPresentation {
   slug: string;
   kicker: string;
   headline: string;
@@ -75,7 +75,7 @@ export const SHEET_STARTER: SheetField[] = SHEET_SCHEMA.filter((f) =>
 );
 
 /** Neutral sample used only for decorative template/format thumbnails. */
-export const SAMPLE: Campaign = {
+export const SAMPLE: PosterPresentation = {
   slug: 'sample', kicker: 'Limited time', headline: 'Summer Sale\nup to 40% off',
   sub: 'Everything in the store. Ends Sunday.', cta: 'Shop now', badge: '40%', logo: 'BRAND',
   pal: ['#E6197C', '#FF7AB6', '#2A0A1B'], on: '#fff',
@@ -99,7 +99,7 @@ export function clientColor(seed: string): string {
 }
 
 /** Build a PosterArt campaign from a PosterSet's stored row variables. */
-export function campaignFromSet(set: PosterSetDTO): Campaign {
+export function posterAsPresentation(set: PosterSetDTO): PosterPresentation {
   const v = (set.dataJson ?? {}) as Record<string, string>;
   return {
     slug: set.id,
@@ -113,6 +113,9 @@ export function campaignFromSet(set: PosterSetDTO): Campaign {
     on: v.on || '#fff',
   };
 }
+
+/** Deprecated: Use posterAsPresentation() instead. */
+export const campaignFromSet = posterAsPresentation;
 
 export function ratioLabel(w: number, h: number): string {
   const g = gcd(w, h);

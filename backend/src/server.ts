@@ -6,6 +6,7 @@ import { startWorkers, stopWorkers } from './workers/index.js';
 import { startCron } from './scheduler/cron.js';
 import { closeQueues } from './lib/queue.js';
 import { prisma } from './lib/prisma.js';
+import { jobQueueManager } from './services/job-queue-manager.service.js';
 
 // Validate environment at startup
 const envValidation = validateEnvironment(env);
@@ -18,6 +19,11 @@ if (!envValidation.valid) {
 }
 
 const app = createApp();
+
+// Initialize job queue manager (persistent Redis-backed queue)
+jobQueueManager.initialize().catch((err) => {
+  logger.warn('Job queue manager initialization failed; using in-memory fallback', { error: err });
+});
 
 const server = app.listen(env.port, () => {
   logger.info(`API listening on ${env.baseUrl}`, { port: env.port });

@@ -144,7 +144,14 @@ function GenerateTemplateInner({ clientId, templates, formats, toast, navigate }
   const [progress, setProgress] = useState<Progress>({ done: 0, total: 0, sets: 0, setsDone: 0, log: [] });
   const unsubRef = useRef<(() => void) | null>(null);
 
-  useEffect(() => () => unsubRef.current?.(), []);
+  useEffect(() => {
+    return () => {
+      if (unsubRef.current) {
+        unsubRef.current();
+        unsubRef.current = null;
+      }
+    };
+  }, [clientId]);
 
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 

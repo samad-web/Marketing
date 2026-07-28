@@ -79,6 +79,28 @@ export const posterSetRepo = {
       include: { posters: { include: { format: true } }, template: true },
       orderBy: { createdAt: 'desc' },
     }),
+  listByClientPaginated: async (clientId: string, status?: string, page = 1, limit = 50) => {
+    const where = { clientId, ...(status && status !== 'all' ? { status: status as never } : {}) };
+    const take = limit;
+    const skip = (page - 1) * limit;
+    const [items, totalCount] = await Promise.all([
+      prisma.posterSet.findMany({
+        where,
+        include: { posters: { include: { format: true } }, template: true },
+        orderBy: { createdAt: 'desc' },
+        take,
+        skip,
+      }),
+      prisma.posterSet.count({ where }),
+    ]);
+    return {
+      items,
+      page,
+      limit,
+      totalCount,
+      totalPages: Math.ceil(totalCount / limit),
+    };
+  },
   byId: (id: string) =>
     prisma.posterSet.findUnique({ where: { id }, include: { posters: { include: { format: true } } } }),
   /** Tenant-scoped read — returns null if the set belongs to another client. */

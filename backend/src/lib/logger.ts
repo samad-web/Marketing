@@ -1,13 +1,18 @@
 /* Structured JSON logger with error object support */
 type Level = 'debug' | 'info' | 'warn' | 'error';
 
+import { env } from '../config/env.js';
+
 function serializeError(err: unknown): Record<string, any> {
   if (err instanceof Error) {
     const result: Record<string, any> = {
       errorName: err.name,
       errorMessage: err.message,
-      errorStack: err.stack,
     };
+    // Only include stack traces in development to prevent information disclosure
+    if (env.nodeEnv === 'development' && err.stack) {
+      result.errorStack = err.stack;
+    }
     if (err.cause) {
       result.cause = String(err.cause);
     }

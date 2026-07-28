@@ -5,6 +5,7 @@ import { Icon } from '../components/Icon';
 import { Page, PageHead, Card, Toolbar, SearchBox, Segmented, StatusPill, thS, tdS } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
 import { AsyncBoundary, Empty } from '../components/Async';
+import { EmptyState } from '../components/EmptyState';
 import { useApp } from '../lib/appContext';
 import { useAsync } from '../lib/useAsync';
 import { api, subscribeProgress, type SheetEntryDTO, type Frequency } from '../lib/api';
@@ -242,7 +243,23 @@ export function SheetView() {
   // edit mode: the whole sheet as a 2D grid (grid[0] = header, grid[1..] = rows)
   const [grid, setGrid] = useState<string[][] | null>(null);
   const [saving, setSaving] = useState(false);
-  if (!client) return <Empty label="Create a client to get started." />;
+  if (!client) {
+    return (
+      <Page>
+        <PageHeader title="Google Sheet" description="No client selected" />
+        <EmptyState
+          icon="users"
+          title="No client selected"
+          description="Pick a client from the Clients Hub to manage its Google Sheet."
+          primaryAction={{
+            label: 'Go to Clients',
+            icon: 'users',
+            onClick: () => navigate('/admin'),
+          }}
+        />
+      </Page>
+    );
+  }
 
   const effSheetId = sheet.data?.sheetId ?? null;
   const sheetUrl = effSheetId ? `https://docs.google.com/spreadsheets/d/${effSheetId}/edit` : null;
@@ -416,6 +433,7 @@ export function SheetView() {
 
 export function SettingsView() {
   const { client, toast, refetchClients } = useApp();
+  const navigate = useNavigate();
   const [tab, setTab] = useState<'brand' | 'ai-profile' | 'integrations' | 'logs' | 'health' | 'formats'>('brand');
   const [form, setForm] = useState<Record<string, string>>({});
   const [logStatus, setLogStatus] = useState('all');
@@ -425,7 +443,23 @@ export function SettingsView() {
   const stats = useAsync(() => api.stats(), [], { key: 'stats' });
   const logs = useAsync(() => api.logs(client!.id, logStatus, 1), [client?.id, logStatus], { key: `logs:${client?.id}:${logStatus}` });
 
-  if (!client) return <Empty label="Create a client to get started." />;
+  if (!client) {
+    return (
+      <Page>
+        <PageHeader title="Settings" description="No client selected" />
+        <EmptyState
+          icon="users"
+          title="No client selected"
+          description="Pick a client from the Clients Hub to manage its settings."
+          primaryAction={{
+            label: 'Go to Clients',
+            icon: 'users',
+            onClick: () => navigate('/admin'),
+          }}
+        />
+      </Page>
+    );
+  }
   const val = (k: keyof typeof client) => form[k] ?? (client[k] as string | null) ?? '';
   const fld = (label: string, k: string, mono?: boolean): ReactNode => (
     <label style={{ display: 'block', marginBottom: 13 }}>

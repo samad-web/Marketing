@@ -33,7 +33,7 @@ const NAV_GROUPS = [
 ];
 
 function Sidebar() {
-  const { user, logout } = useApp();
+  const { user, logout, client } = useApp();
   const navigate = useNavigate();
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     Workspace: true,
@@ -67,19 +67,22 @@ function Sidebar() {
               <h3 className="nav-label">{group}</h3>
             </div>
             <div className="nav-group-items">
-              {items.map((n) => (
-                <NavLink
-                  key={n.id}
-                  to={`/${n.id}`}
-                  className={({ isActive }) =>
-                    'nav-item' + (isActive ? ' active' : '')
-                  }
-                  title={n.label}
-                >
-                  <Icon name={n.icon} size={17} className="ni-icon" />
-                  <span className="ni-label">{n.label}</span>
-                </NavLink>
-              ))}
+              {items.map((n) => {
+                const targetPath = client ? `/clients/${client.id}/${n.id}` : `/${n.id}`;
+                return (
+                  <NavLink
+                    key={n.id}
+                    to={targetPath}
+                    className={({ isActive }) =>
+                      'nav-item' + (isActive ? ' active' : '')
+                    }
+                    title={n.label}
+                  >
+                    <Icon name={n.icon} size={17} className="ni-icon" />
+                    <span className="ni-label">{n.label}</span>
+                  </NavLink>
+                );
+              })}
             </div>
           </div>
         ))}

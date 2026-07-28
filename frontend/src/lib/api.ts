@@ -214,6 +214,10 @@ class ApiClient {
     return this.get<Blob>(`/clients/${clientId}/poster-sets/${setId}/download`);
   }
 
+  async resetSchedule(clientId: string, setId: string): Promise<PosterSetDTO> {
+    return this.post<PosterSetDTO>(`/clients/${clientId}/poster-sets/${setId}/reset`);
+  }
+
   // API Methods - Sheet
   async sheetRows(clientId: string, range?: string): Promise<any> {
     return this.get(`/clients/${clientId}/sheet/rows`, { params: { range } });

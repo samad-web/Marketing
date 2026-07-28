@@ -8,28 +8,59 @@ import * as drive from './drive.service.js';
 import { isDuplicate, markProcessed, removeKey, buildDispatchIdempotencyKey } from '../lib/idempotency-store.js';
 import { logAuditEvent } from './audit.service.js';
 
-const RETRY_DELAYS_MS = [5_000, 30_000, 120_000];
+// Task 5: Enhanced dispatch retries (3 attempts with exponential backoff)
+const RETRY_DELAYS_MS = [5_000, 15_000, 30_000]; // 3 retry attempts at 5s, 15s, 30s intervals
 
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** Send one media message with exponential-backoff retries. */
+/** Send one media message with exponential-backoff retries (up to 3 attempts).
+ *  Task 5: Enhanced dispatch reliability with proper logging and timeout handling.
+ */
 async function sendWithRetry(cfg: EvolutionConfig, input: SendMediaInput) {
   let sent = false;
   let attempts = 0;
   let lastError: string | undefined;
   let latency = 0;
+
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length && !sent; attempt++) {
     attempts = attempt + 1;
-    const res = await sendMedia(cfg, input);
-    latency = res.latencyMs;
-    if (res.ok) sent = true;
-    else {
-      lastError = res.error ?? `status ${res.status}`;
-      if (attempt < RETRY_DELAYS_MS.length) await sleep(RETRY_DELAYS_MS[attempt]);
+    try {
+      const res = await sendMedia(cfg, input);
+      latency = res.latencyMs;
+
+      if (res.ok) {
+        logger.info('Send succeeded', { number: input.number, attempt: attempts, latency });
+        sent = true;
+      } else {
+        lastError = res.error ?? `status ${res.status}`;
+        logger.warn(`Send failed (attempt ${attempts}/${RETRY_DELAYS_MS.length + 1})`, {
+          number: input.number,
+          status: res.status,
+          latency,
+          error: lastError,
+        });
+
+        // Retry if not last attempt
+        if (attempt < RETRY_DELAYS_MS.length) {
+          const delayMs = RETRY_DELAYS_MS[attempt];
+          logger.info(`Retrying after ${delayMs}ms`, { number: input.number, nextAttempt: attempts + 1 });
+          await sleep(delayMs);
+        }
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      logger.error(`Send threw error (attempt ${attempts})`, { number: input.number, error: lastError });
+
+      // Retry on unexpected errors
+      if (attempt < RETRY_DELAYS_MS.length) {
+        const delayMs = RETRY_DELAYS_MS[attempt];
+        await sleep(delayMs);
+      }
     }
   }
+
   return { sent, attempts, latency, lastError };
 }
 

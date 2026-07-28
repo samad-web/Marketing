@@ -1,15 +1,15 @@
 /* ===== PosterArt — adaptive multi-format poster renderer =====
-   Renders one campaign at any format's pixel ratio, scaled to fit `box`.
+   Renders one poster presentation at any format's pixel ratio, scaled to fit `box`.
    Demonstrates the "redraw per ratio" adaptive engine: type auto-scales,
    lockup re-anchors by orientation, safe-zone respected.            */
-import type { Campaign, TemplateStyle } from '../lib/data';
+import type { PosterPresentation, TemplateStyle } from '../lib/data';
 
 function fitScale(w: number, h: number, box: { w: number; h: number }) {
   return Math.min(box.w / w, box.h / h);
 }
 
 export interface PosterArtProps {
-  campaign: Campaign;
+  campaign: PosterPresentation;
   style?: TemplateStyle;
   w: number;
   h: number;

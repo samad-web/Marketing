@@ -29,7 +29,23 @@ export default function App() {
               </ProtectedRoute>
             }
           >
-            <Route index element={<Navigate to="/posters" replace />} />
+            {/* Top-level Organization / Admin hub */}
+            <Route path="admin" element={<AdminView />} />
+
+            {/* Client-scoped workspace routes */}
+            <Route path="clients/:clientId">
+              <Route index element={<Navigate to="dashboard" replace />} />
+              <Route path="dashboard" element={<ClientDashboardView />} />
+              <Route path="ai" element={<AiStudioView />} />
+              <Route path="generate" element={<GenerateView />} />
+              <Route path="posters" element={<PostersView />} />
+              <Route path="templates" element={<TemplatesView />} />
+              <Route path="sheet" element={<SheetView />} />
+              <Route path="schedule" element={<ScheduleView />} />
+              <Route path="settings" element={<SettingsView />} />
+            </Route>
+
+            {/* Legacy route fallbacks (for un-scoped navigation) */}
             <Route path="ai" element={<AiStudioView />} />
             <Route path="generate" element={<GenerateView />} />
             <Route path="dashboard" element={<ClientDashboardView />} />
@@ -38,9 +54,10 @@ export default function App() {
             <Route path="sheet" element={<SheetView />} />
             <Route path="schedule" element={<ScheduleView />} />
             <Route path="settings" element={<SettingsView />} />
-            <Route path="admin" element={<AdminView />} />
+
+            <Route index element={<Navigate to="/admin" replace />} />
           </Route>
-          <Route path="*" element={<Navigate to="/posters" replace />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
       </AppProvider>
       </ThemeProvider>

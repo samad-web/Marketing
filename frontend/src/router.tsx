@@ -10,12 +10,21 @@ import ApprovalQueue from './components/approval-workflow/ApprovalQueue';
 // Phase 1 Components - Brand Kit
 import BrandKitManager from './components/brand-kit/BrandKitManager';
 
+// Phase 7 Components - Memory Explorer
+import MemoryExplorerPage from './components/memory-explorer/MemoryExplorerPage';
+
 // Phase 1 Components - Content Calendar
 import CalendarView from './components/content-calendar/CalendarView';
 import RecurringPostForm from './components/content-calendar/RecurringPostForm';
 
 // Phase 1 Components - Bulk Generation
 import JobMonitor from './components/bulk-generator/JobMonitor';
+
+// Phase 9 Components - Analytics Dashboard
+import AnalyticsDashboard from './components/analytics/AnalyticsDashboard';
+
+// Phase 10 Components - AI Copilot
+import AICopilot from './components/copilot/AICopilot';
 
 export const router = createBrowserRouter([
   {
@@ -57,6 +66,12 @@ export const router = createBrowserRouter([
             element: <BrandKitManager />,
           },
 
+          // AI Memory Explorer (Phase 7)
+          {
+            path: 'ai-memory',
+            element: <MemoryExplorerPage />,
+          },
+
           // Content Calendar
           {
             path: 'calendar',
@@ -71,6 +86,18 @@ export const router = createBrowserRouter([
           {
             path: 'bulk-generate',
             element: <JobMonitor />,
+          },
+
+          // Phase 9 - Analytics Dashboard
+          {
+            path: 'analytics',
+            element: <AnalyticsDashboard />,
+          },
+
+          // Phase 10 - AI Copilot
+          {
+            path: 'copilot',
+            element: <AICopilot />,
           },
 
           // Settings

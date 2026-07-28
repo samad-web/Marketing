@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { PosterArt } from '../components/PosterArt';
 import { Page, PageHead, Segmented, Toggle } from '../components/ui';
@@ -46,11 +47,28 @@ function toApi(layers: EditorLayer[]): TemplateLayer[] {
 
 export default function TemplatesView() {
   const { client, toast } = useApp();
+  const navigate = useNavigate();
   const templates = useAsync(() => api.templates(client!.id), [client?.id], { key: `templates:${client?.id}` });
   const [editing, setEditing] = useState<TemplateDTO | null>(null);
   const [creating, setCreating] = useState(false);
 
-  if (!client) return <Empty label="Create a client to get started." />;
+  if (!client) {
+    return (
+      <Page>
+        <PageHeader title="Templates" description="No client selected" />
+        <EmptyState
+          icon="users"
+          title="No client selected"
+          description="Pick a client from the Clients Hub to view its poster templates."
+          primaryAction={{
+            label: 'Go to Clients',
+            icon: 'users',
+            onClick: () => navigate('/admin'),
+          }}
+        />
+      </Page>
+    );
+  }
   if (creating) return <CreateTemplateModal clientId={client.id} onBack={() => { setCreating(false); templates.refetch(); }} toast={toast} />;
   if (editing) return <TemplateEditor clientId={client.id} template={editing} onBack={() => { setEditing(null); templates.refetch(); }} toast={toast} />;
 

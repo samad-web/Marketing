@@ -6,6 +6,7 @@ import { SmartCalendar } from '../components/SmartCalendar';
 import { PlannerWidget } from '../components/PlannerWidget';
 import { Page, Card } from '../components/ui';
 import { PageHeader, Breadcrumb } from '../components/Navigation';
+import { EmptyState } from '../components/EmptyState';
 import { useApp } from '../lib/appContext';
 
 export default function ScheduleView() {
@@ -17,12 +18,16 @@ export default function ScheduleView() {
     return (
       <Page>
         <PageHeader title="Schedule" description="No client selected" />
-        <Card>
-          <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ink-3)' }}>
-            <Icon name="calendar" size={32} style={{ marginBottom: 12, opacity: 0.5 }} />
-            <div>Create or select a client to manage schedules.</div>
-          </div>
-        </Card>
+        <EmptyState
+          icon="users"
+          title="No client selected"
+          description="Pick a client from the Clients Hub to manage its schedules."
+          primaryAction={{
+            label: 'Go to Clients',
+            icon: 'users',
+            onClick: () => navigate('/admin'),
+          }}
+        />
       </Page>
     );
   }

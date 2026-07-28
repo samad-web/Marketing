@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import axios from 'axios';
 import sharp from 'sharp';
 import { env } from '../../config/env.js';
 import { logger } from '../../lib/logger.js';
 import { concurrentLimiter } from '../../lib/concurrent-limiter.js';
+import { unifiedOpenAI } from '../../lib/unified-openai.service.js';
 import type { StylePreset, CompositionPreset } from '@prisma/client';
 
 const GenerationContextSchema = z.object({
@@ -61,25 +61,6 @@ function getOpenAISizeFor(width: number, height: number): '1024x1024' | '1536x10
   if (ratio > 1.2) return '1536x1024'; // landscape
   if (ratio < 0.83) return '1024x1536'; // portrait
   return '1024x1024'; // square-ish
-}
-
-/** Check if an error is retryable (transient failures). */
-function isRetryableError(err: unknown): boolean {
-  if (!axios.isAxiosError(err)) return false;
-  const status = err.response?.status;
-  // Retry on rate limit (429) and server errors (5xx), NOT on auth/bad request errors
-  return (
-    status === 429 ||
-    (status !== undefined && status >= 500) ||
-    err.code === 'ECONNREFUSED' ||
-    err.code === 'ETIMEDOUT' ||
-    err.code === 'ENOTFOUND'
-  );
-}
-
-/** Delay helper for retry backoff. */
-function delay(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 export class OpenAIImageGeneratorService {
@@ -238,101 +219,44 @@ export class OpenAIImageGeneratorService {
   }
 
   /**
-   * Call OpenAI image generation API with exponential backoff retry logic.
+   * Call OpenAI image generation API via unified wrapper.
+   * Retry logic is handled by unified wrapper.
    */
   private async generateOpenAIWithRetry(
     prompt: string,
     targetWidth: number,
     targetHeight: number,
-    maxAttempts = 3,
-    initialDelayMs = 1000,
-    maxDelayMs = 30000,
   ): Promise<{ imageBuffer: Buffer; attempts: number }> {
-    let lastErr: Error | undefined;
     const openaiSize = getOpenAISizeFor(targetWidth, targetHeight);
 
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      try {
-        // Acquire concurrent permit before calling OpenAI
-        const imageBuffer = await concurrentLimiter.run('openai', () =>
-          this.callOpenAIAPI(prompt, openaiSize),
-        );
-
-        return { imageBuffer, attempts: attempt + 1 };
-      } catch (err) {
-        lastErr = err as Error;
-
-        const isRetryable = isRetryableError(err);
-        const isLastAttempt = attempt === maxAttempts - 1;
-
-        if (!isRetryable || isLastAttempt) {
-          logger.error('OpenAI image generation failed', {
-            attempt: attempt + 1,
-            maxAttempts,
-            promptLength: prompt.length,
-            size: openaiSize,
-            isRetryable,
-            error: lastErr.message,
-          });
-          throw lastErr;
-        }
-
-        // Exponential backoff with jitter
-        const baseDelay = initialDelayMs * Math.pow(2, attempt);
-        const jitter = Math.random() * 1000;
-        const delayMs = Math.min(baseDelay + jitter, maxDelayMs);
-
-        logger.info('OpenAI image generation retrying', {
-          attempt: attempt + 1,
-          maxAttempts,
-          delayMs: Math.round(delayMs),
-          error: lastErr.message,
-        });
-
-        await delay(delayMs);
-      }
-    }
-
-    throw lastErr || new Error('OpenAI image generation failed after all retries');
-  }
-
-  /**
-   * Call OpenAI images/generations API directly.
-   */
-  private async callOpenAIAPI(prompt: string, size: string): Promise<Buffer> {
     try {
-      const response = await axios.post(
-        'https://api.openai.com/v1/images/generations',
-        {
-          model: this.getActiveModel(),
+      // Use unified wrapper (includes retry logic)
+      const result = await concurrentLimiter.run('openai', () =>
+        unifiedOpenAI.generateImage({
           prompt,
-          size,
-          quality: env.openai.imageQuality,
+          size: openaiSize,
+          quality: (env.openai.imageQuality as 'standard' | 'hd') || 'standard',
           n: 1,
-          response_format: 'b64_json',
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${env.openai.apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          timeout: 120_000,
-        },
+          responseFormat: 'b64_json',
+        }),
       );
 
-      const b64 = response.data?.data?.[0]?.b64_json as string | undefined;
+      if (!result.success || !result.data) {
+        throw new Error(result.error?.message || 'OpenAI returned no image data');
+      }
+
+      const b64 = result.data.data[0].b64_json;
       if (!b64) {
         throw new Error('OpenAI returned no image data');
       }
 
-      return Buffer.from(b64, 'base64');
+      return {
+        imageBuffer: Buffer.from(b64, 'base64'),
+        attempts: result.metadata.retryCount + 1,
+      };
     } catch (err) {
-      // Extract OpenAI's error message for better debugging
-      if (axios.isAxiosError(err)) {
-        const msg = (err.response?.data as { error?: { message?: string } })?.error?.message;
-        throw new Error(`OpenAI API error: ${msg ?? err.message}`);
-      }
-      throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`OpenAI image generation failed: ${msg}`);
     }
   }
 

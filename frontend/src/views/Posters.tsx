@@ -29,7 +29,23 @@ export default function PostersView() {
   const [sel, setSel] = useState<Record<string, boolean>>({});
   const sets = useAsync(() => api.posters(client!.id, status), [client?.id, status], { key: `posters:${client?.id}:${status}` });
 
-  if (!client) return <Empty label="Create a client to get started." />;
+  if (!client) {
+    return (
+      <Page>
+        <PageHeader title="Posters" description="No client selected" />
+        <EmptyState
+          icon="users"
+          title="No client selected"
+          description="Pick a client from the Clients Hub to view its poster library."
+          primaryAction={{
+            label: 'Go to Clients',
+            icon: 'users',
+            onClick: () => navigate('/admin'),
+          }}
+        />
+      </Page>
+    );
+  }
   const selCount = Object.values(sel).filter(Boolean).length;
   const toggle = (k: string) => setSel((s) => ({ ...s, [k]: !s[k] }));
 
@@ -148,6 +164,11 @@ export default function PostersView() {
                       <StatusPill status={s.status} />
                       <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--ink-3)' }}>{s.posters.length} formats · {s.frequency}</span>
                       <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+                        {(s.status === 'failed' || s.status === 'sent') && (
+                          <button className="btn btn-ghost btn-sm" onClick={async () => { await api.resetSchedule(client.id, s.id); sets.refetch(); toast('Schedule status reset to pending', { type: 'success' }); }}>
+                            <Icon name="refresh" size={13} />Retry schedule
+                          </button>
+                        )}
                         {s.status !== 'sent' && s.posters[0] && <button className="btn btn-ghost btn-sm" onClick={async () => { await api.sendNow(client.id, s.posters[0].id); toast('Poster queued for WhatsApp dispatch', { type: 'success' }); }}><Icon name="send" size={13} />Send now</button>}
                         <a className="btn btn-primary btn-sm" href={setZipUrl(client.id, s.id)}><Icon name="download" size={14} />ZIP</a>
                       </div>

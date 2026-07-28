@@ -18,10 +18,16 @@ function contentDisposition(fileName: string): string {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
-/** List poster sets for a client (grouped renders), with optional status filter. */
+/** List poster sets for a client (grouped renders), with optional status filter and pagination. */
 export async function listSets(req: Request, res: Response) {
   const status = (req.query.status as string) ?? 'all';
-  res.json(await posterSetRepo.listByClient(req.params.id, status));
+  const page = req.query.page ? parseInt(req.query.page as string, 10) : undefined;
+  const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+  if (page || limit) {
+    res.json(await posterSetRepo.listByClientPaginated(req.params.id, status, page ?? 1, limit ?? 50));
+  } else {
+    res.json(await posterSetRepo.listByClient(req.params.id, status));
+  }
 }
 
 export async function getSet(req: Request, res: Response) {
@@ -132,6 +138,13 @@ export async function updateSetSchedule(req: Request, res: Response) {
     data.status = 'pending';
   }
   res.json(await posterSetRepo.update(req.params.setId, data));
+}
+
+/** Reset a poster set's schedule status back to 'pending' for retry. */
+export async function resetSetSchedule(req: Request, res: Response) {
+  const set = await posterSetRepo.byIdForClient(req.params.id, req.params.setId);
+  if (!set) throw notFound('Poster set not found');
+  res.json(await posterSetRepo.update(req.params.setId, { status: 'pending' }));
 }
 
 export async function deleteSet(req: Request, res: Response) {
