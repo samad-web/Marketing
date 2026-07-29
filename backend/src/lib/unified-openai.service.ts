@@ -6,6 +6,7 @@
 
 import axios, { AxiosInstance } from 'axios';
 import { logger } from './logger.js';
+import { env } from '../config/env.js';
 
 export interface ImageGenerationRequest {
   prompt: string;
@@ -87,12 +88,14 @@ export interface UnifiedOpenAIResponse<T> {
 export class UnifiedOpenAIService {
   private client: AxiosInstance;
   private apiKey: string;
+  private imageModel: string;
   private baseUrl = 'https://api.openai.com/v1';
   private maxRetries = 4;
   private requestCounter = 0;
 
-  constructor(apiKey: string) {
+  constructor(apiKey: string, imageModel: string = 'dall-e-3') {
     this.apiKey = apiKey;
+    this.imageModel = imageModel;
     this.client = axios.create({
       baseURL: this.baseUrl,
       headers: {
@@ -104,7 +107,7 @@ export class UnifiedOpenAIService {
   }
 
   /**
-   * Generate image from text prompt (DALL-E 3)
+   * Generate image from text prompt (DALL-E 3 or gpt-image-1)
    */
   async generateImage(
     request: ImageGenerationRequest,
@@ -116,21 +119,34 @@ export class UnifiedOpenAIService {
       requestId,
       prompt: request.prompt.substring(0, 100),
       size: request.size,
+      model: this.imageModel,
     });
 
     try {
+      // gpt-image-1 uses different quality values and doesn't support response_format
+      const isGptImage1 = this.imageModel === 'gpt-image-1';
+      const quality = isGptImage1
+        ? (request.quality === 'hd' ? 'high' : 'medium')
+        : (request.quality || 'standard');
+
+      const payload: any = {
+        model: this.imageModel,
+        prompt: request.prompt,
+        size: request.size || '1024x1024',
+        quality,
+        n: request.n || 1,
+      };
+
+      // Only add response_format for non-gpt-image-1 models
+      if (!isGptImage1) {
+        payload.response_format = request.responseFormat || 'url';
+      }
+
       const response = await this.retryWithBackoff(
         async () => {
           return await this.client.post<ImageGenerationResponse>(
             '/images/generations',
-            {
-              model: 'dall-e-3',
-              prompt: request.prompt,
-              size: request.size || '1024x1024',
-              quality: request.quality || 'standard',
-              n: request.n || 1,
-              response_format: request.responseFormat || 'url',
-            },
+            payload,
           );
         },
         requestId,
@@ -151,17 +167,41 @@ export class UnifiedOpenAIService {
           requestId,
           durationMs,
           retryCount: 0,
-          model: 'dall-e-3',
+          model: this.imageModel,
         },
       };
     } catch (error) {
       const durationMs = Date.now() - startTime;
       const errorMsg = error instanceof Error ? error.message : String(error);
 
+      // Extract OpenAI error details if available
+      let openaiError = '';
+      let fullResponse = '';
+      try {
+        const axiosError = error as any;
+        // Log full response for debugging
+        if (axiosError.response) {
+          fullResponse = JSON.stringify(axiosError.response.data);
+          logger.info('OpenAI raw response', { requestId, status: axiosError.response.status, data: fullResponse.substring(0, 500) });
+        }
+        if (axiosError.response?.data?.error?.message) {
+          openaiError = axiosError.response.data.error.message;
+          logger.error('OpenAI API error details', {
+            requestId,
+            status: axiosError.response?.status,
+            openaiMessage: openaiError,
+            openaiCode: axiosError.response?.data?.error?.code,
+          });
+        }
+      } catch (e) {
+        // Ignore nested logging errors
+      }
+
       logger.error('OpenAI image generation failed', {
         requestId,
         durationMs,
         error: errorMsg,
+        openaiError,
       });
 
       return {
@@ -442,4 +482,4 @@ export function getUnifiedOpenAI(apiKey: string): UnifiedOpenAIService {
 
 // Default export using environment variable
 const apiKey = process.env.OPENAI_API_KEY || '';
-export const unifiedOpenAI = new UnifiedOpenAIService(apiKey);
+export const unifiedOpenAI = new UnifiedOpenAIService(apiKey, env.openai.imageModel);

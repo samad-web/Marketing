@@ -72,34 +72,113 @@ export function publicInspirationUrl(id: string): string {
   return `${env.baseUrl}/inspirations/${id}/raw?t=${signMediaToken(id)}`;
 }
 
-/** Prune cache entries older than the TTL. Run periodically by the scheduler. */
+/**
+ * Prune cache entries older than the TTL, yielding control to avoid blocking.
+ * Safe to run on event loop or as background job.
+ */
 export async function prune(): Promise<number> {
   const root = path.resolve(env.cacheDir);
   const ttlMs = env.cacheTtlDays * 24 * 60 * 60 * 1000;
   const cutoff = Date.now() - ttlMs;
   let removed = 0;
   let clients: string[] = [];
+
   try {
     clients = await fs.readdir(root);
   } catch {
     return 0;
   }
+
   for (const c of clients) {
     const dir = path.join(root, c);
     let files: string[] = [];
+
     try {
       files = await fs.readdir(dir);
     } catch {
       continue;
     }
-    for (const f of files) {
-      const fp = path.join(dir, f);
-      const stat = await fs.stat(fp).catch(() => null);
-      if (stat && stat.mtimeMs < cutoff) {
-        await fs.unlink(fp).catch(() => {});
-        removed += 1;
+
+    // Batch process files in chunks to yield control to event loop
+    const batchSize = 10;
+    for (let i = 0; i < files.length; i += batchSize) {
+      const batch = files.slice(i, i + batchSize);
+
+      for (const f of batch) {
+        const fp = path.join(dir, f);
+        const stat = await fs.stat(fp).catch(() => null);
+        if (stat && stat.mtimeMs < cutoff) {
+          await fs.unlink(fp).catch(() => {});
+          removed += 1;
+        }
+      }
+
+      // Yield to event loop between batches
+      if (i + batchSize < files.length) {
+        await new Promise(resolve => setImmediate(resolve));
       }
     }
   }
+
+  return removed;
+}
+
+/**
+ * Stream-based pruning with progress callback. Useful for monitoring large cache directories.
+ * Processes files in batches and yields to event loop frequently.
+ */
+export async function pruneWithProgress(
+  onProgress?: (stats: { processed: number; removed: number; currentDir: string }) => void | Promise<void>,
+): Promise<number> {
+  const root = path.resolve(env.cacheDir);
+  const ttlMs = env.cacheTtlDays * 24 * 60 * 60 * 1000;
+  const cutoff = Date.now() - ttlMs;
+  let removed = 0;
+  let processed = 0;
+  let clients: string[] = [];
+
+  try {
+    clients = await fs.readdir(root);
+  } catch {
+    return 0;
+  }
+
+  const batchSize = 10;
+
+  for (const c of clients) {
+    const dir = path.join(root, c);
+    let files: string[] = [];
+
+    try {
+      files = await fs.readdir(dir);
+    } catch {
+      continue;
+    }
+
+    for (let i = 0; i < files.length; i += batchSize) {
+      const batch = files.slice(i, i + batchSize);
+
+      for (const f of batch) {
+        const fp = path.join(dir, f);
+        const stat = await fs.stat(fp).catch(() => null);
+        if (stat && stat.mtimeMs < cutoff) {
+          await fs.unlink(fp).catch(() => {});
+          removed += 1;
+        }
+        processed += 1;
+      }
+
+      // Report progress
+      if (onProgress) {
+        await onProgress({ processed, removed, currentDir: c });
+      }
+
+      // Yield to event loop between batches
+      if (i + batchSize < files.length) {
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    }
+  }
+
   return removed;
 }

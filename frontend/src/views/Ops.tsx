@@ -434,12 +434,11 @@ export function SheetView() {
 export function SettingsView() {
   const { client, toast, refetchClients } = useApp();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<'brand' | 'ai-profile' | 'integrations' | 'logs' | 'health' | 'formats'>('brand');
+  const [tab, setTab] = useState<'brand' | 'ai-profile' | 'integrations' | 'logs' | 'formats'>('brand');
   const [form, setForm] = useState<Record<string, string>>({});
   const [logStatus, setLogStatus] = useState('all');
   const [logQ, setLogQ] = useState('');
   const formats = useAsync(() => api.formats(), [], { key: 'formats' });
-  const health = useAsync(() => api.health(), [], { key: 'health' });
   const stats = useAsync(() => api.stats(), [], { key: 'stats' });
   const logs = useAsync(() => api.logs(client!.id, logStatus, 1), [client?.id, logStatus], { key: `logs:${client?.id}:${logStatus}` });
 
@@ -485,9 +484,9 @@ export function SettingsView() {
 
       {/* Tab Navigation */}
       <div style={{ display: 'flex', gap: 12, marginBottom: 20, borderBottom: '1px solid var(--line)', paddingBottom: 0, overflowX: 'auto' }}>
-        {(['brand', 'ai-profile', 'integrations', 'logs', 'health', 'formats'] as const).map((t) => {
-          const labels = { brand: 'Brand Kit', 'ai-profile': 'AI Profile', integrations: 'Integrations', logs: 'Logs', health: 'System Health', formats: 'Format Presets' };
-          const icons = { brand: 'palette', 'ai-profile': 'sparkles', integrations: 'link', logs: 'history', health: 'activity', formats: 'grid' };
+        {(['brand', 'ai-profile', 'integrations', 'logs', 'formats'] as const).map((t) => {
+          const labels = { brand: 'Brand Kit', 'ai-profile': 'AI Profile', integrations: 'Integrations', logs: 'Logs', formats: 'Format Presets' };
+          const icons = { brand: 'palette', 'ai-profile': 'sparkles', integrations: 'link', logs: 'history', formats: 'grid' };
           return (
             <button
               key={t}
@@ -610,30 +609,6 @@ export function SettingsView() {
           </AsyncBoundary>
           </Card>
         </>
-      )}
-
-      {tab === 'health' && (
-        <AsyncBoundary state={health}>
-          {(h) => (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px,1fr))', gap: 'var(--gap)' }}>
-              {Object.entries(h.checks).map(([name, st]) => {
-                const ok = st === 'up';
-                const m = { up: { c: 'var(--ok)', icon: 'check-circle' }, error: { c: 'var(--err)', icon: 'alert-circle' } }[ok ? 'up' : 'error'];
-                return (
-                  <Card key={name} style={{ padding: 15, display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <div style={{ width: 40, height: 40, borderRadius: 11, background: `color-mix(in oklab, ${m.c} 14%, transparent)`, color: m.c, display: 'grid', placeItems: 'center', flex: 'none' }}>
-                      <Icon name={m.icon} size={18} />
-                    </div>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 600, textTransform: 'capitalize' }}>{name}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{ok ? 'Operational' : 'Unreachable'}</div>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-        </AsyncBoundary>
       )}
 
       {tab === 'formats' && (

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { PromptOptimizerService } from '../../../src/services/ai/prompt-optimizer.service';
 
 describe('PromptOptimizerService', () => {

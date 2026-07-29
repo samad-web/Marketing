@@ -4,6 +4,7 @@
  */
 import { prisma } from '../lib/prisma.js';
 import { logger } from '../lib/logger.js';
+import { auditDetails } from '../lib/audit-details.js';
 import type {
   BrandAsset,
   ColorPalette,
@@ -208,7 +209,7 @@ export class BrandKitHistoryService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const versionNumber = (lastVersion ? JSON.parse(lastVersion.details as any)?.versionNumber : 0) + 1;
+    const versionNumber = (lastVersion ? auditDetails(lastVersion.details)?.versionNumber : 0) + 1;
 
     const snapshotData = { assets, colors, fonts, tone, company };
 
@@ -265,7 +266,7 @@ export class BrandKitHistoryService {
     });
 
     return events.map(e => {
-      const details = JSON.parse(e.details as any);
+      const details = auditDetails(e.details);
       return {
         id: e.id,
         clientId,
@@ -291,7 +292,7 @@ export class BrandKitHistoryService {
 
       if (!versionEvent || versionEvent.clientId !== clientId) return false;
 
-      const details = JSON.parse(versionEvent.details as any);
+      const details = auditDetails(versionEvent.details);
       const snapshot = details.snapshotData;
 
       // Delete current brand kit items

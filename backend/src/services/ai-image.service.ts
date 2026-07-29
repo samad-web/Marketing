@@ -3,6 +3,8 @@ import { env } from '../config/env.js';
 import { logger } from '../lib/logger.js';
 import { concurrentLimiter } from '../lib/concurrent-limiter.js';
 import { unifiedOpenAI } from '../lib/unified-openai.service.js';
+import { retryWithBackoff, RetryWithBackoffError } from '../lib/retry-with-backoff.js';
+import { RETRY_CONFIG_IMAGE } from '../config/retry.config.js';
 
 /** gpt-image-1 only supports these output sizes — pick the closest by orientation. */
 function aiSizeFor(width: number, height: number): '1024x1024' | '1536x1024' | '1024x1536' {
@@ -76,20 +78,29 @@ export async function generatePosterFromRefs(
 }
 
 /**
- * Image edit via unified OpenAI wrapper
+ * Image edit via unified OpenAI wrapper with exponential backoff retry
  */
 async function editOpenAi(prompt: string, refs: RefImage[], width: number, height: number): Promise<Buffer> {
+  const size = aiSizeFor(width, height);
+
   try {
-    // Use unified wrapper
-    const result = await unifiedOpenAI.editImage({
-      image: refs[0].buffer, // Use first reference as primary image
-      prompt,
-      mask: refs.length > 1 ? refs[1].buffer : undefined,
-      size: aiSizeFor(width, height),
-      quality: (env.openai.imageQuality as 'standard' | 'hd') || 'standard',
-      n: 1,
-      responseFormat: 'b64_json',
-    });
+    // Wrap the API call with exponential backoff retry logic
+    const result = await retryWithBackoff(
+      async () => {
+        // Use unified wrapper
+        // DALL-E 2 (edit endpoint) doesn't support 'hd' quality
+        return await unifiedOpenAI.editImage({
+          image: refs[0].buffer, // Use first reference as primary image
+          prompt,
+          mask: refs.length > 1 ? refs[1].buffer : undefined,
+          size,
+          quality: 'standard',
+          n: 1,
+          responseFormat: 'b64_json',
+        });
+      },
+      RETRY_CONFIG_IMAGE,
+    );
 
     if (!result.success || !result.data) {
       throw new Error(result.error?.message || 'OpenAI returned no image data');
@@ -99,6 +110,12 @@ async function editOpenAi(prompt: string, refs: RefImage[], width: number, heigh
     if (!b64) throw new Error('OpenAI returned no image data');
     return Buffer.from(b64, 'base64');
   } catch (err) {
+    if (err instanceof RetryWithBackoffError) {
+      logger.error('Image edit failed after retries', {
+        attempts: err.attempts,
+        error: err.message,
+      });
+    }
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`OpenAI image edit failed: ${msg}`);
   }
@@ -117,27 +134,62 @@ async function editOpenAiWithRetry(
 }
 
 /**
- * Image generation via unified OpenAI wrapper
+ * Image generation via unified OpenAI wrapper with exponential backoff retry
  */
 async function generateOpenAi(prompt: string, width: number, height: number): Promise<Buffer> {
+  const size = aiSizeFor(width, height);
+  const quality = size === '1024x1024' ? ((env.openai.imageQuality as 'standard' | 'hd') || 'standard') : 'standard';
+
   try {
-    // Use unified wrapper
-    const result = await unifiedOpenAI.generateImage({
-      prompt,
-      size: aiSizeFor(width, height),
-      quality: (env.openai.imageQuality as 'standard' | 'hd') || 'standard',
-      n: 1,
-      responseFormat: 'b64_json',
-    });
+    // Wrap the API call with exponential backoff retry logic
+    const result = await retryWithBackoff(
+      async () => {
+        // Use unified wrapper
+        return await unifiedOpenAI.generateImage({
+          prompt,
+          size,
+          quality,
+          n: 1,
+          responseFormat: 'url',
+        });
+      },
+      RETRY_CONFIG_IMAGE,
+    );
 
     if (!result.success || !result.data) {
       throw new Error(result.error?.message || 'OpenAI returned no image data');
     }
 
-    const b64 = result.data.data[0].b64_json;
-    if (!b64) throw new Error('OpenAI returned no image data');
-    return Buffer.from(b64, 'base64');
+    logger.info('OpenAI response data structure', {
+      hasUrl: !!result.data.data[0]?.url,
+      hasB64: !!result.data.data[0]?.b64_json,
+      dataKeys: Object.keys(result.data.data[0] || {}),
+    });
+
+    const imageUrl = result.data.data[0]?.url || result.data.data[0]?.b64_json;
+    if (!imageUrl) throw new Error('OpenAI returned no image data (no url or b64_json)');
+
+    // If b64_json, convert directly; if url, fetch it
+    if (result.data.data[0]?.b64_json) {
+      return Buffer.from(result.data.data[0].b64_json, 'base64');
+    }
+
+    // Fetch the image from the URL with retry
+    return await retryWithBackoff(
+      async () => {
+        const response = await fetch(imageUrl);
+        if (!response.ok) throw new Error(`Failed to fetch image from URL: ${response.statusText}`);
+        return Buffer.from(await response.arrayBuffer());
+      },
+      RETRY_CONFIG_IMAGE,
+    );
   } catch (err) {
+    if (err instanceof RetryWithBackoffError) {
+      logger.error('Image generation failed after retries', {
+        attempts: err.attempts,
+        error: err.message,
+      });
+    }
     // Bubble up the API's own message (quota, model-not-found, key invalid) for the UI.
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`OpenAI image generation failed: ${msg}`);

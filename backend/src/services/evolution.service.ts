@@ -80,7 +80,7 @@ export interface SendResult {
   error?: string;
 }
 
-/** POST {url}/message/sendMedia/{instance}.
+/** POST https://chat.sirahagents.com/send/text.
  *  With retry wrapper and circuit breaker for resilience.
  */
 async function sendMediaInternal(cfg: EvolutionConfig, input: SendMediaInput): Promise<SendResult> {
@@ -89,7 +89,7 @@ async function sendMediaInternal(cfg: EvolutionConfig, input: SendMediaInput): P
     const res = await evolutionCircuitBreaker.execute(() =>
       withRetry(
         () => axios.post(
-          `${cfg.url}/message/sendMedia/${cfg.instance}`,
+          `${cfg.url}/send/text`,
           buildPayload(input),
           { headers: { apikey: cfg.apiKey, 'Content-Type': 'application/json' }, timeout: 15_000 },
         ),

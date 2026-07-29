@@ -254,7 +254,9 @@ describe('AIReviewService', () => {
 
     it('should return needs-revision for medium-quality content', async () => {
       const criteria = {
-        brandDescription: 'A company',
+        // ReviewCriteriaSchema requires ≥10 characters — a shorter description
+        // is rejected before any verdict is reached (see the next test).
+        brandDescription: 'A small company',
         brandColors: ['#000000'],
         industry: 'tech',
         targetAudience: 'People',

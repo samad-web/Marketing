@@ -1,10 +1,11 @@
 import express from 'express';
-import cors from 'cors';
 import helmet from 'helmet';
 import { api } from './routes/index.js';
 import systemRoutes from './routes/system.js';
 import { errorHandler } from './middleware/index.js';
 import { requestLogger } from './middleware/request-logger.js';
+import { corsMiddleware, validateCorsConfig } from './middleware/cors.middleware.js';
+import { rawBodyVerify } from './middleware/webhookVerify.middleware.js';
 import { serveCache } from './controllers/posters.controller.js';
 import { serveImage as serveInspiration } from './controllers/inspiration.controller.js';
 import { wrap } from './middleware/index.js';
@@ -12,9 +13,17 @@ import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 
 export function createApp() {
+  // Validate CORS configuration before starting the app
+  validateCorsConfig();
+
   const app = express();
 
-  const allowed = env.corsOrigins;
+  // We run behind exactly one reverse proxy (Render). Without this, req.ip is
+  // the proxy's address for every request, so the per-IP rate limiters key all
+  // traffic into a single bucket. Trust one hop only — trusting all of them
+  // would let a client spoof X-Forwarded-For and sidestep the limits.
+  app.set('trust proxy', 1);
+
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
   // Request logging (before CORS to catch all requests)
@@ -22,29 +31,13 @@ export function createApp() {
     app.use(requestLogger);
   }
 
-  app.use(
-    cors({
-      origin(origin, cb) {
-        // Requests without Origin header (curl, server-to-server, same-origin) always allowed
-        if (!origin) return cb(null, true);
+  // CORS middleware with strict production validation and empty origin rejection
+  app.use(corsMiddleware());
 
-        // Production: only allow explicitly configured origins
-        if (env.nodeEnv === 'production') {
-          if (allowed.includes(origin)) return cb(null, true);
-          return cb(new Error('Not allowed by CORS'));
-        }
-
-        // Development: allow configured origins, or any if empty (convenience)
-        if (allowed.length === 0 || allowed.includes(origin)) return cb(null, true);
-        cb(new Error('Not allowed by CORS'));
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
-      maxAge: 86400,
-    }),
-  );
-  app.use(express.json({ limit: '2mb' }));
+  // Parse JSON bodies. `verify` hands us the exact bytes for webhook HMAC
+  // checks without disturbing the stream — capturing the raw body in a
+  // separate middleware ahead of this would break parsing for every request.
+  app.use(express.json({ limit: '2mb', verify: rawBodyVerify }));
 
   // public-ish cache path used by Evolution to fetch media (keeps Drive links private)
   app.get('/cache/:posterId', wrap(serveCache));

@@ -25,6 +25,7 @@ export const QUEUE_NAMES = {
   generate: 'poster-generate',
   dispatch: 'poster-dispatch',
   zip: 'poster-zip',
+  cachePrune: 'cache-prune',
 } as const;
 
 export interface GenerateJobData {
@@ -49,8 +50,13 @@ export interface DispatchJobData {
   occurrenceTs: number;
 }
 
+export interface CachePruneJobData {
+  reason?: string; // optional reason for logging
+}
+
 export const generateQueue = new Queue<GenerateJobData, unknown, string>(QUEUE_NAMES.generate, { connection: conn });
 export const dispatchQueue = new Queue<DispatchJobData, unknown, string>(QUEUE_NAMES.dispatch, { connection: conn });
+export const cachePruneQueue = new Queue<CachePruneJobData, unknown, string>(QUEUE_NAMES.cachePrune, { connection: conn });
 
 export const generateEvents = new QueueEvents(QUEUE_NAMES.generate, { connection: conn });
 
@@ -58,6 +64,7 @@ export async function closeQueues() {
   await Promise.allSettled([
     generateQueue.close(),
     dispatchQueue.close(),
+    cachePruneQueue.close(),
     generateEvents.close(),
   ]);
 }

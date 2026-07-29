@@ -55,6 +55,21 @@ export async function downloadPoster(req: Request, res: Response) {
   res.send(buffer);
 }
 
+/** View a poster inline (for img src in the UI). */
+export async function viewPoster(req: Request, res: Response) {
+  const { buffer } = await loadPosterBytes(req.params.id, req.params.posterId);
+  res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=31536000' });
+  res.send(buffer);
+}
+
+export async function serveFile(req: Request, res: Response) {
+  const poster = await posterRepo.byId(req.params.posterId);
+  if (!poster) throw notFound('Poster not found');
+  const { buffer } = await loadPosterBytes(poster.clientId, poster.id);
+  res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=31536000' });
+  res.send(buffer);
+}
+
 /** ZIP of every format in a set. */
 export async function downloadSet(req: Request, res: Response) {
   const set = await posterSetRepo.byIdForClient(req.params.id, req.params.setId);
@@ -106,6 +121,19 @@ export async function sendNow(req: Request, res: Response) {
   const ts = Date.now();
   await withDeadline(
     dispatchQueue.add('dispatch', { posterSetId: poster.setId, occurrenceTs: ts }, { jobId: occurrenceKey(poster.setId, ts) }),
+    3000,
+    () => serviceUnavailable('Job queue unavailable — Redis is not running. Start Redis (or set REDIS_URL) and try again.', 'QUEUE_DOWN'),
+  );
+  res.status(202).json({ queued: true });
+}
+
+/** Enqueue a one-off dispatch of a poster set, now. */
+export async function sendSetNow(req: Request, res: Response) {
+  const set = await posterSetRepo.byIdForClient(req.params.id, req.params.setId);
+  if (!set) throw notFound('Poster set not found');
+  const ts = Date.now();
+  await withDeadline(
+    dispatchQueue.add('dispatch', { posterSetId: set.id, occurrenceTs: ts }, { jobId: occurrenceKey(set.id, ts) }),
     3000,
     () => serviceUnavailable('Job queue unavailable — Redis is not running. Start Redis (or set REDIS_URL) and try again.', 'QUEUE_DOWN'),
   );

@@ -7,6 +7,7 @@ import { userRepo } from '../repositories/index.js';
 import { env } from '../config/env.js';
 import { logger } from '../lib/logger.js';
 import { RedisRateStore } from '../lib/rate-limit-store.js';
+import { idempotencyMiddleware, cleanupExpiredIdempotencyKeys } from './idempotency.js';
 import type { AuthUser } from '@poster/shared';
 
 declare global {
@@ -92,6 +93,25 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   if (err instanceof AppError) {
     return res.status(err.status).json({ error: err.message, code: err.code });
   }
+
+  // Express and body-parser throw http-errors carrying their own status — a
+  // malformed JSON body is a 400 ("entity.parse.failed"), not a server fault.
+  // Report those honestly; anything 5xx stays opaque so internals don't leak.
+  const status = (err as any)?.status ?? (err as any)?.statusCode;
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    logger.warn('Client request error', {
+      method: req.method,
+      path: req.path,
+      status,
+      type: (err as any)?.type,
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return res.status(status).json({
+      error: err instanceof Error ? err.message : 'Bad request',
+      code: (err as any)?.type ?? (err as any)?.code,
+    });
+  }
+
   logger.error('Unhandled request error', {
     method: req.method,
     path: req.path,
@@ -100,9 +120,41 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   res.status(500).json({ error: 'Internal server error' });
 }
 
+/** express-rate-limit answers with plain text by default; every other error this
+ *  API emits is JSON, so keep 429s in the same shape for clients. */
+function rateLimited(windowMs: number) {
+  return (_req: Request, res: Response) => {
+    const retryAfterSec = Math.ceil(windowMs / 1000);
+    res.status(429).json({
+      error: 'Too Many Requests',
+      message: `Rate limit exceeded. Please try again in ${retryAfterSec} seconds.`,
+    });
+  };
+}
+
 // Redis-backed so limits hold across multiple API instances. Each limiter gets
 // its own key prefix so their independent windows don't collide.
-export const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, store: new RedisRateStore('rl:auth:') });
-export const generateLimiter = rateLimit({ windowMs: 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false, store: new RedisRateStore('rl:generate:') });
-export const syncLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, store: new RedisRateStore('rl:sync:') });
-export const webhookLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, store: new RedisRateStore('rl:webhook:') });
+export const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, store: new RedisRateStore('rl:auth:'), handler: rateLimited(15 * 60 * 1000) });
+export const generateLimiter = rateLimit({ windowMs: 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false, store: new RedisRateStore('rl:generate:'), handler: rateLimited(60 * 1000) });
+export const syncLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, store: new RedisRateStore('rl:sync:'), handler: rateLimited(60 * 1000) });
+export const webhookLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, store: new RedisRateStore('rl:webhook:'), handler: rateLimited(60 * 1000) });
+// OAuth callback rate limiter: 10 requests per 15 minutes to prevent DoS attacks
+// OAuth callbacks are triggered by external Google redirect, so we rate limit by IP
+export const oauthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10, // 10 requests per window
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: new RedisRateStore('rl:oauth:'),
+  handler: rateLimited(15 * 60 * 1000),
+  skip: (req: Request) => {
+    // Skip rate limiting for health checks or specific circumstances if needed
+    return false;
+  },
+});
+
+// Idempotency middleware
+export { idempotencyMiddleware, cleanupExpiredIdempotencyKeys };
+
+// CORS middleware (exported for explicit use; imported and used in app.ts)
+export { corsMiddleware, validateCorsConfig } from './cors.middleware.js';

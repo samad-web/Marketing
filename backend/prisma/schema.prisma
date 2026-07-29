@@ -1,20 +1,894 @@
-// ============================================================
-// Poster Scheduler — Prisma schema
-// Layering: routes → controllers → services → repositories → db
-// ============================================================
-
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
   provider  = "postgresql"
-  // Pooled connection (PgBouncer, port 6543) for the app at runtime.
   url       = env("DATABASE_URL")
-  // Direct connection (port 5432) used by `prisma migrate` / `db push`.
-  // On Supabase this is the Session-pooler/direct string; falls back to
-  // DATABASE_URL if unset (e.g. local Docker Postgres).
   directUrl = env("DIRECT_URL")
+}
+
+model Client {
+  id                      String                  @id @default(cuid())
+  name                    String
+  slug                    String                  @unique
+  timezone                String                  @default("Asia/Kolkata")
+  evolutionUrl            String?
+  evolutionApiKey         String?
+  evolutionInstance       String?
+  sheetId                 String?
+  sheetRange              String?                 @default("A1:H")
+  sheetAuthMode           SheetAuthMode           @default(service_account)
+  googleOAuthRefreshToken String?
+  driveFolderId           String?
+  waFormatId              String?
+  active                  Boolean                 @default(true)
+  createdAt               DateTime                @default(now())
+  phone                   String?
+  email                   String?
+  plan                    String?
+  leadId                  String?                 @unique
+  aiGenerationHistory     AIGenerationHistory[]
+  aiUsage                 AiUsage[]
+  approvals               Approval[]
+  assetSchedules          AssetSchedule[]
+  auditEvents             AuditEvent[]
+  brainState              BrainState?
+  brandAssets             BrandAsset[]
+  brandMemories           BrandMemory[]
+  generationContexts      GenerationContext[]
+  bulkGenerationJobs      BulkGenerationJob[]
+  brandProfile            ClientBrandProfile?
+  colorPalettes           ColorPalette[]
+  companyInfo             CompanyInfo?
+  contentCalendars        ContentCalendar[]
+  contentVariations       ContentVariation[]
+  driveAssets             DriveAsset[]
+  feedbackTracker         FeedbackTracker[]
+  fontConfigs             FontConfiguration[]
+  generationSessions      GenerationSession[]
+  holidays                HolidayEvent[]
+  notificationPrefs       NotificationPreference?
+  posters                 Poster[]
+  posterSets              PosterSet[]
+  templates               PosterTemplate[]
+  postingTimeMetrics      PostingTimeMetric[]
+  promptHistory           PromptHistory[]
+  recipients              Recipient[]
+  recurringPosts          RecurringPost[]
+  scheduledContents       ScheduledContent[]
+  sendLogs                SendLog[]
+  syncLogs                SyncLog[]
+  toneOfVoice             ToneOfVoice?
+  inspirationCategories   InspirationCategory[]   @relation("ClientInspirationCategories")
+  idempotencyKeys         IdempotencyKey[]        @relation("ClientIdempotencyKeys")
+
+  @@index([slug])
+}
+
+model InspirationCategory {
+  id           String        @id @default(cuid())
+  name         String
+  slug         String        @unique
+  description  String?
+  stylePrompt  String?
+  createdAt    DateTime      @default(now())
+  inspirations Inspiration[]
+  clients      Client[]      @relation("ClientInspirationCategories")
+
+  @@index([slug])
+}
+
+model Inspiration {
+  id         String              @id @default(cuid())
+  categoryId String
+  fileName   String
+  mimeType   String?
+  width      Int?
+  height     Int?
+  sizeBytes  Int?
+  createdAt  DateTime            @default(now())
+  category   InspirationCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([categoryId])
+}
+
+model DriveAsset {
+  id              String          @id @default(cuid())
+  clientId        String
+  driveFileId     String          @unique
+  fileName        String
+  mimeType        String?
+  webViewLink     String?
+  webContentLink  String?
+  thumbnailLink   String?
+  sizeBytes       Int?
+  source          String          @default("drive")
+  createdAt       DateTime        @default(now())
+  driveModifiedAt DateTime?
+  schedules       AssetSchedule[]
+  client          Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+}
+
+model AssetSchedule {
+  id             String     @id @default(cuid())
+  clientId       String
+  assetId        String
+  caption        String?
+  recipientGroup String?
+  frequency      Frequency  @default(once)
+  scheduledFor   DateTime
+  nextFireAt     DateTime?
+  status         SetStatus  @default(pending)
+  createdAt      DateTime   @default(now())
+  asset          DriveAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  client         Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([nextFireAt])
+  @@index([clientId, status])
+}
+
+model SocialFormat {
+  id        String   @id @default(cuid())
+  name      String
+  platform  String
+  width     Int
+  height    Int
+  slug      String   @unique
+  isDefault Boolean  @default(false)
+  active    Boolean  @default(true)
+  posters   Poster[]
+}
+
+model PosterTemplate {
+  id               String                  @id @default(cuid())
+  clientId         String
+  name             String
+  createdAt        DateTime                @default(now())
+  currentVersionId String?                 @unique
+  updatedAt        DateTime                @default(now()) @updatedAt
+  posterSets       PosterSet[]
+  client           Client                  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  currentVersion   PosterTemplateVersion?  @relation("current", fields: [currentVersionId], references: [id])
+  versions         PosterTemplateVersion[] @relation("versions")
+
+  @@unique([clientId, name])
+  @@index([clientId])
+}
+
+model PosterTemplateVersion {
+  id                 String          @id @default(cuid())
+  templateId         String
+  versionNumber      Int
+  description        String?
+  baseFilePath       String?
+  baseWidth          Int             @default(1080)
+  baseHeight         Int             @default(1080)
+  safeZoneJson       Json
+  layersJson         Json
+  defaultFormats     String[]
+  createdBy          String?
+  createdAt          DateTime        @default(now())
+  posterSets         PosterSet[]
+  currentForTemplate PosterTemplate? @relation("current")
+  template           PosterTemplate  @relation("versions", fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, versionNumber])
+  @@index([templateId, versionNumber])
+  @@index([templateId])
+}
+
+model TemplateVersionAudit {
+  id              String   @id @default(cuid())
+  templateId      String
+  previousVersion Int?
+  newVersion      Int
+  reason          String?
+  userId          String?
+  createdAt       DateTime @default(now())
+
+  @@index([templateId])
+  @@index([createdAt])
+}
+
+model AuditEvent {
+  id              String         @id @default(cuid())
+  clientId        String
+  eventType       AuditEventType
+  severity        AuditSeverity  @default(info)
+  entityType      String?
+  entityId        String?
+  relatedEntityId String?
+  action          String
+  description     String
+  details         Json?
+  previousValue   String?
+  newValue        String?
+  userId          String?
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime       @default(now())
+  success         Boolean        @default(true)
+  errorMessage    String?
+  client          Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+  @@index([entityType, entityId])
+  @@index([eventType])
+  @@index([createdAt])
+  @@index([userId])
+}
+
+model PosterSet {
+  id                String                 @id @default(cuid())
+  clientId          String
+  templateId        String
+  sourceRowHash     String
+  caption           String?
+  dataJson          Json
+  recipientGroup    String?
+  scheduledFor      DateTime?
+  nextFireAt        DateTime?
+  frequency         Frequency              @default(once)
+  recurrenceRule    String?
+  status            SetStatus              @default(pending)
+  createdAt         DateTime               @default(now())
+  renderErrors      String?
+  templateVersionId String?
+  bulkJobId         String?
+  aiUsage           AiUsage[]
+  variations        ContentVariation[]
+  posters           Poster[]
+  bulkJob           BulkGenerationJob?     @relation(fields: [bulkJobId], references: [id])
+  client            Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  template          PosterTemplate         @relation(fields: [templateId], references: [id])
+  templateVersion   PosterTemplateVersion? @relation(fields: [templateVersionId], references: [id])
+  sendLogs          SendLog[]
+
+  @@unique([clientId, sourceRowHash])
+  @@index([clientId, status])
+  @@index([nextFireAt])
+  @@index([templateVersionId])
+  @@index([bulkJobId])
+  @@index([createdAt])
+}
+
+model Poster {
+  id               String       @id @default(cuid())
+  setId            String
+  clientId         String
+  formatId         String
+  fileName         String
+  localCachePath   String?
+  driveFileId      String?
+  driveViewUrl     String?
+  driveDownloadUrl String?
+  width            Int
+  height           Int
+  fileSizeBytes    Int?
+  status           PosterStatus @default(pending)
+  lastAttemptAt    DateTime?
+  sentAt           DateTime?
+  createdAt        DateTime     @default(now())
+  backedUpAt       DateTime?
+  backupLocation   String       @default("cache_only")
+  backupReason     String?
+  approvals        Approval[]
+  client           Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  format           SocialFormat @relation(fields: [formatId], references: [id])
+  set              PosterSet    @relation(fields: [setId], references: [id], onDelete: Cascade)
+
+  @@unique([setId, formatId])
+  @@index([clientId, status])
+  @@index([createdAt])
+  @@index([backupLocation])
+}
+
+model Recipient {
+  id         String    @id @default(cuid())
+  clientId   String
+  name       String
+  phone      String
+  groupTag   String?
+  active     Boolean   @default(true)
+  valid      Boolean   @default(true)
+  lastSentAt DateTime?
+  createdAt  DateTime  @default(now())
+  client     Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sendLogs   SendLog[]
+
+  @@index([clientId, groupTag])
+  @@index([clientId, active])
+}
+
+model SendLog {
+  id          String     @id @default(cuid())
+  clientId    String
+  setId       String?
+  recipientId String?
+  phone       String
+  format      String
+  status      SendStatus
+  attempts    Int        @default(1)
+  latencyMs   Int?
+  error       String?
+  createdAt   DateTime   @default(now())
+  client      Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  recipient   Recipient? @relation(fields: [recipientId], references: [id])
+  set         PosterSet? @relation(fields: [setId], references: [id])
+
+  @@index([clientId, status])
+  @@index([createdAt])
+}
+
+model SyncLog {
+  id         String     @id @default(cuid())
+  clientId   String
+  added      Int        @default(0)
+  updated    Int        @default(0)
+  skipped    Int        @default(0)
+  status     SyncStatus
+  durationMs Int?
+  error      String?
+  createdAt  DateTime   @default(now())
+  client     Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+}
+
+model GenerationSession {
+  id               String    @id @default(cuid())
+  clientId         String
+  jobId            String    @unique
+  templateId       String
+  formatIds        String[]
+  mode             String    @default("template")
+  prompt           String?
+  totalRows        Int
+  currentRowIndex  Int       @default(0)
+  completedSets    Int       @default(0)
+  completedPosters Int       @default(0)
+  status           String    @default("in_progress")
+  error            String?
+  startedAt        DateTime  @default(now())
+  completedAt      DateTime?
+  client           Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, jobId])
+  @@index([clientId, status])
+  @@index([status])
+}
+
+model AiUsage {
+  id               String     @id @default(cuid())
+  clientId         String
+  posterSetId      String?
+  prompt           String
+  model            String
+  imageCount       Int        @default(1)
+  creditsUsed      Decimal    @default(0)
+  estimatedCostUSD Decimal    @default(0)
+  status           String     @default("pending")
+  error            String?
+  createdAt        DateTime   @default(now())
+  client           Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  set              PosterSet? @relation(fields: [posterSetId], references: [id])
+
+  @@index([clientId, createdAt])
+  @@index([status])
+}
+
+model ClientBrandProfile {
+  id                    String   @id @default(cuid())
+  clientId              String   @unique
+  businessName          String   @default("")
+  industry              String   @default("")
+  subIndustry           String?
+  businessDescription   String?
+  personality           String?
+  preferredStyle        String?
+  preferredTone         String?
+  colorPalette          Json?
+  preferredImagery      String[]
+  preferredComposition  String?
+  targetAudience        String?
+  campaignGoals         String[]
+  keywords              String[]
+  negativeKeywords      String[]
+  visualQuality         String?
+  lightingPreference    String?
+  aspectRatioPreference String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @default(now()) @updatedAt
+  updatedBy             String?
+  isActive              Boolean  @default(true)
+  generationCount       Int      @default(0)
+  client                Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+}
+
+model AIGenerationHistory {
+  id                  String   @id @default(cuid())
+  clientId            String
+  userPrompt          String
+  optimizedPrompt     String
+  industryDetected    String?
+  styleUsed           String?
+  compositionUsed     String?
+  generationMethod    String   @default("ai")
+  openAIModel         String?
+  openAIImageUrl      String?
+  posterSetId         String?
+  qualityScore        Decimal?
+  qualityChecksPassed Boolean?
+  qualityCheckDetails Json?
+  aiReviewScore       Decimal?
+  aiReviewDetails     Json?
+  userFeedback        String?
+  createdAt           DateTime @default(now())
+  durationMs          Int?
+  client              Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+  @@index([userFeedback])
+}
+
+model PromptHistory {
+  id                 String    @id @default(cuid())
+  clientId           String
+  userPrompt         String
+  optimizedPrompt    String
+  generationAttempts Int       @default(1)
+  successCount       Int       @default(0)
+  successRate        Decimal?
+  userLikes          Int       @default(0)
+  userRejects        Int       @default(0)
+  avgQualityScore    Decimal?
+  industry           String?
+  createdAt          DateTime  @default(now())
+  lastUsedAt         DateTime?
+  client             Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+}
+
+model FeedbackTracker {
+  id            String   @id @default(cuid())
+  generationId  String?
+  clientId      String
+  action        String
+  actionContext Json?
+  createdAt     DateTime @default(now())
+  client        Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+  @@index([action])
+}
+
+model StylePreset {
+  id                   String   @id @default(cuid())
+  name                 String   @unique
+  description          String?
+  colorTone            String?
+  photographyStyle     String?
+  composition          String?
+  promptKeywords       String[]
+  applicableIndustries String[]
+  createdAt            DateTime @default(now())
+  isActive             Boolean  @default(true)
+
+  @@index([isActive])
+}
+
+model CompositionPreset {
+  id                 String   @id @default(cuid())
+  name               String   @unique
+  description        String?
+  aspectRatios       String[]
+  promptInstructions String?
+  safeZone           Json?
+  createdAt          DateTime @default(now())
+  isActive           Boolean  @default(true)
+
+  @@index([isActive])
+}
+
+model User {
+  id               String                 @id @default(cuid())
+  email            String                 @unique
+  name             String
+  passwordHash     String
+  role             UserRole               @default(Viewer)
+  clientIds        String[]
+  lastActiveAt     DateTime?
+  createdAt        DateTime               @default(now())
+  approvalsGiven   Approval[]             @relation("approver")
+  approvalComments AuditCommentApproval[]
+}
+
+model BrandAsset {
+  id            String    @id @default(cuid())
+  clientId      String
+  type          String
+  name          String
+  description   String?
+  fileId        String
+  mimeType      String
+  fileSizeBytes Int
+  isPrimary     Boolean   @default(false)
+  usageCount    Int       @default(0)
+  lastUsedAt    DateTime?
+  width         Int?
+  height        Int?
+  uploadedBy    String?
+  uploadedAt    DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([type])
+}
+
+model ColorPalette {
+  id          String   @id @default(cuid())
+  clientId    String
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  primary     String
+  secondary   String?
+  accent      String?
+  neutral     String?
+  background  String?
+  text        String?
+  error       String?
+  success     String?
+  warning     String?
+  usageCount  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+}
+
+model FontConfiguration {
+  id            String   @id @default(cuid())
+  clientId      String
+  name          String
+  description   String?
+  headingFont   String
+  bodyFont      String
+  accentFont    String?
+  h1Size        Int      @default(48)
+  h2Size        Int      @default(36)
+  h3Size        Int      @default(28)
+  bodySize      Int      @default(16)
+  captionSize   Int      @default(12)
+  headingWeight String   @default("700")
+  bodyWeight    String   @default("400")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  client        Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+}
+
+model ToneOfVoice {
+  id          String   @id @default(cuid())
+  clientId    String   @unique
+  personality String
+  descriptors String[]
+  tone        String[]
+  doList      String[]
+  dontList    String[]
+  examples    String[]
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+}
+
+model CompanyInfo {
+  id              String   @id @default(cuid())
+  clientId        String   @unique
+  companyName     String
+  website         String?
+  email           String?
+  phone           String?
+  address         String?
+  instagramHandle String?
+  facebookHandle  String?
+  twitterHandle   String?
+  linkedinHandle  String?
+  youtubeHandle   String?
+  tikTokHandle    String?
+  industry        String?
+  employeeCount   String?
+  founded         Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  client          Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+}
+
+model ContentCalendar {
+  id          String             @id @default(cuid())
+  clientId    String
+  title       String
+  description String?
+  month       Int
+  year        Int
+  isActive    Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  client      Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  events      ScheduledContent[]
+
+  @@unique([clientId, month, year])
+  @@index([clientId])
+}
+
+model ScheduledContent {
+  id            String          @id @default(cuid())
+  calendarId    String
+  clientId      String
+  title         String
+  description   String?
+  scheduledDate DateTime
+  scheduledTime String?
+  contentType   String
+  platforms     String[]
+  draftPosterId String?
+  status        String          @default("draft")
+  tags          String[]
+  notes         String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  calendar      ContentCalendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+  client        Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([calendarId])
+  @@index([clientId])
+  @@index([scheduledDate])
+}
+
+model RecurringPost {
+  id               String    @id @default(cuid())
+  clientId         String
+  title            String
+  description      String?
+  frequency        String
+  dayOfWeek        Int?
+  dayOfMonth       Int?
+  month            String?
+  startDate        DateTime
+  endDate          DateTime?
+  templatePosterId String?
+  platforms        String[]
+  tags             String[]
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  client           Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+}
+
+model PostingTimeMetric {
+  id            String   @id @default(cuid())
+  clientId      String
+  platform      String
+  dayOfWeek     Int
+  hour          Int
+  avgEngagement Float
+  postCount     Int
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  client        Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, platform, dayOfWeek, hour])
+  @@index([clientId])
+}
+
+model HolidayEvent {
+  id                    String   @id @default(cuid())
+  clientId              String
+  name                  String
+  date                  DateTime
+  country               String?
+  suggestedContentTypes String[]
+  suggestedCaptions     String[]
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  client                Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([date])
+}
+
+model BulkGenerationJob {
+  id               String      @id @default(cuid())
+  clientId         String
+  type             String
+  title            String
+  description      String?
+  startDate        DateTime?
+  endDate          DateTime?
+  parameters       Json
+  status           String      @default("pending")
+  progress         Int         @default(0)
+  totalItems       Int         @default(0)
+  completedItems   Int         @default(0)
+  errorMessage     String?
+  createdBy        String?
+  createdAt        DateTime    @default(now())
+  startedAt        DateTime?
+  completedAt      DateTime?
+  client           Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  generatedPosters PosterSet[]
+
+  @@index([clientId])
+  @@index([status])
+}
+
+model ContentVariation {
+  id               String    @id @default(cuid())
+  clientId         String
+  originalPosterId String
+  variantType      String
+  variantName      String
+  testName         String?
+  testGroup        String?
+  metrics          Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  client           Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  originalPoster   PosterSet @relation(fields: [originalPosterId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([originalPosterId])
+}
+
+model Approval {
+  id                String                 @id @default(cuid())
+  clientId          String
+  posterId          String
+  status            String                 @default("pending")
+  requiredApprovers Int                    @default(1)
+  approvalCount     Int                    @default(0)
+  approverId        String?
+  approvedAt        DateTime?
+  rejectionReason   String?
+  rejectedAt        DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  approver          User?                  @relation("approver", fields: [approverId], references: [id])
+  client            Client                 @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  poster            Poster                 @relation(fields: [posterId], references: [id], onDelete: Cascade)
+  comments          AuditCommentApproval[]
+
+  @@index([clientId])
+  @@index([posterId])
+  @@index([status])
+}
+
+model AuditCommentApproval {
+  id         String   @id @default(cuid())
+  approvalId String
+  userId     String
+  comment    String
+  type       String   @default("feedback")
+  createdAt  DateTime @default(now())
+  approval   Approval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id])
+
+  @@index([approvalId])
+}
+
+model NotificationPreference {
+  id                        String   @id @default(cuid())
+  clientId                  String   @unique
+  emailOnApprovalNeeded     Boolean  @default(true)
+  emailOnApprovalDecision   Boolean  @default(true)
+  emailOnContentPublished   Boolean  @default(true)
+  emailOnGenerationComplete Boolean  @default(true)
+  slackWebhook              String?
+  notifyViaSlack            Boolean  @default(false)
+  digestFrequency           String   @default("immediate")
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  client                    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+}
+
+model IdempotencyKey {
+  id             String   @id @default(cuid())
+  clientId       String
+  idempotencyKey String
+  method         String
+  endpoint       String
+  requestHash    String
+  responseBody   Json
+  responseStatus Int
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+  client         Client   @relation("ClientIdempotencyKeys", fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, idempotencyKey])
+  @@index([clientId, createdAt])
+  @@index([expiresAt])
+}
+
+/// A single learned fact about a client's brand (colour, font, layout, phrasing…).
+/// Confidence rises with successful reuse and decays on rejection; see AIMemoryStore.
+model BrandMemory {
+  id              String    @id @default(cuid())
+  clientId        String
+  memoryType      String
+  value           String
+  description     String?
+  confidenceScore Decimal   @default(0.5)
+  usageCount      Int       @default(0)
+  successCount    Int       @default(0)
+  failureCount    Int       @default(0)
+  sourceType      String    @default("user_provided")
+  sourceId        String?
+  discoveredAt    DateTime  @default(now())
+  lastUsedAt      DateTime?
+  lastSuccessAt   DateTime?
+  isActive        Boolean   @default(true)
+  isPinned        Boolean   @default(false)
+  client          Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, memoryType])
+  @@index([clientId, isActive])
+  @@index([clientId, value])
+  @@index([confidenceScore])
+  @@index([discoveredAt])
+}
+
+/// One orchestrated generation request: the context that fed OpenAI plus the
+/// founder's verdict on the result. Drives the learning engine.
+model GenerationContext {
+  id                   String   @id @default(cuid())
+  clientId             String
+  userPrompt           String
+  generationMode       String   @default("ai")
+  selectedFormats      String[]
+  brandKitId           String?
+  promptTemplateId     String?
+  optimizedPrompt      String
+  contextScore         Decimal?
+  brandMemoriesUsed    String[]
+  userApproved         Boolean?
+  userFeedback         String?
+  qualityScore         Decimal?
+  generationDurationMs Int?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  client               Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+  @@index([userApproved])
+}
+
+/// Rolled-up health of a client's brand memory ("the brain"). One row per client.
+model BrainState {
+  id             String    @id @default(cuid())
+  clientId       String    @unique
+  totalMemories  Int       @default(0)
+  activeMemories Int       @default(0)
+  avgConfidence  Decimal   @default(0.5)
+  successRate    Decimal   @default(0)
+  lastLearningAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  client         Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
 }
 
 enum Frequency {
@@ -101,1161 +975,3 @@ enum UserRole {
   Editor
   Viewer
 }
-
-model Client {
-  id                String        @id @default(cuid())
-  name              String
-  slug              String        @unique
-  timezone          String        @default("Asia/Kolkata")
-  // WhatsApp number posters are sent to for this client (digits, incl. country code)
-  phone             String?
-
-  // Onboarding details captured from the landing-page lead webhook.
-  email             String?
-  // Subscribed plan name as sent by the landing page (free-form).
-  plan              String?
-  // External lead id from the landing page. Unique → idempotent onboarding
-  // (a retried webhook with the same lead returns the existing client).
-  leadId            String?       @unique
-
-  evolutionUrl      String?
-  evolutionApiKey   String?
-  evolutionInstance String?
-
-  sheetId           String?
-  sheetRange        String?       @default("A1:H")
-  sheetAuthMode     SheetAuthMode @default(service_account)
-  // encrypted at rest (see lib/crypto.ts)
-  googleOAuthRefreshToken String?
-
-  driveFolderId     String?       // created on first sync
-
-  // WhatsApp dispatch format for this client (SocialFormat id). Default resolved in service.
-  waFormatId        String?
-
-  active            Boolean       @default(true)
-  createdAt         DateTime      @default(now())
-
-  templates         PosterTemplate[]
-  posterSets        PosterSet[]
-  posters           Poster[]
-  recipients        Recipient[]
-  sendLogs          SendLog[]
-  syncLogs          SyncLog[]
-  driveAssets       DriveAsset[]
-  assetSchedules    AssetSchedule[]
-  generationSessions GenerationSession[]
-  aiUsage           AiUsage[]
-  auditEvents       AuditEvent[]
-  // The inspiration fields (industries) this client draws poster references from.
-  inspirationCategories InspirationCategory[] @relation("ClientInspirationCategories")
-  // AI Generation system
-  brandProfile      ClientBrandProfile?
-  aiGenerationHistory AIGenerationHistory[]
-  promptHistory     PromptHistory[]
-  feedbackTracker   FeedbackTracker[]
-
-  // Phase 1: Brand Kit
-  brandAssets       BrandAsset[]
-  colorPalettes     ColorPalette[]
-  fontConfigs       FontConfiguration[]
-  toneOfVoice       ToneOfVoice?
-  companyInfo       CompanyInfo?
-
-  // Phase 1: Content Calendar
-  contentCalendars  ContentCalendar[]
-  scheduledContents ScheduledContent[]
-  recurringPosts    RecurringPost[]
-  postingTimeMetrics PostingTimeMetric[]
-  holidays          HolidayEvent[]
-
-  // Phase 1: Bulk Generation
-  bulkGenerationJobs BulkGenerationJob[]
-  contentVariations ContentVariation[]
-
-  // Phase 1: Approval Workflow
-  approvals         Approval[]
-  notificationPrefs NotificationPreference?
-
-  // Phase 3: Brand Memory & AI Intelligence
-  brandMemories     BrandMemory[]
-  generationContexts GenerationContext[]
-  brainState        BrainState?
-
-  @@index([slug])
-}
-
-// A global "field of inspiration" (e.g. Marketing agency, Construction). Holds a
-// set of reference images + an optional style prompt. Shared across all clients;
-// a client is tagged with one or more categories at creation and posters are
-// generated from a chosen category's references via image-to-image.
-model InspirationCategory {
-  id           String        @id @default(cuid())
-  name         String
-  slug         String        @unique
-  description  String?
-  // Extra prompt text prepended to the user's prompt for every generation in
-  // this category (e.g. "Bold corporate construction-industry branding…").
-  stylePrompt  String?
-  createdAt    DateTime      @default(now())
-
-  inspirations Inspiration[]
-  clients      Client[]      @relation("ClientInspirationCategories")
-
-  @@index([slug])
-}
-
-// A single reference image within a category. Bytes live in the local cache
-// (storage/cache/inspirations/<id>); the row carries metadata only.
-model Inspiration {
-  id          String              @id @default(cuid())
-  categoryId  String
-  category    InspirationCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-
-  fileName    String
-  mimeType    String?
-  width       Int?
-  height      Int?
-  sizeBytes   Int?
-  createdAt   DateTime            @default(now())
-
-  @@index([categoryId])
-}
-
-// A poster image living in the client's Drive folder (uploaded by the team
-// directly, or via the app). This is the "view + send from Drive" workflow —
-// no generation involved.
-model DriveAsset {
-  id             String   @id @default(cuid())
-  clientId       String
-  client         Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  driveFileId    String   @unique
-  fileName       String
-  mimeType       String?
-  webViewLink    String?
-  webContentLink String?
-  thumbnailLink  String?
-  sizeBytes      Int?
-  // 'drive' = discovered by sync, 'upload' = uploaded through the app
-  source         String   @default("drive")
-
-  createdAt      DateTime @default(now())
-  driveModifiedAt DateTime?
-
-  schedules      AssetSchedule[]
-
-  @@index([clientId])
-}
-
-// A scheduled WhatsApp send of a Drive asset to a recipient group.
-model AssetSchedule {
-  id             String     @id @default(cuid())
-  clientId       String
-  client         Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  assetId        String
-  asset          DriveAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
-
-  caption        String?
-  // null = all active recipients; otherwise the recipient groupTag to target
-  recipientGroup String?
-  frequency      Frequency  @default(once)
-  scheduledFor   DateTime
-  // next occurrence the scheduler should fire; null when exhausted
-  nextFireAt     DateTime?
-  status         SetStatus  @default(pending)
-  createdAt      DateTime   @default(now())
-
-  @@index([nextFireAt])
-  @@index([clientId, status])
-}
-
-model SocialFormat {
-  id        String   @id @default(cuid())
-  name      String
-  platform  String
-  width     Int
-  height    Int
-  slug      String   @unique
-  isDefault Boolean  @default(false)
-  active    Boolean  @default(true)
-
-  posters   Poster[]
-}
-
-model PosterTemplate {
-  id               String   @id @default(cuid())
-  clientId         String
-  client           Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  name             String
-  currentVersionId String? @unique
-  currentVersion   PosterTemplateVersion? @relation("current", fields: [currentVersionId], references: [id])
-
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @default(now()) @updatedAt
-
-  versions         PosterTemplateVersion[] @relation("versions")
-  posterSets       PosterSet[]
-
-  @@unique([clientId, name])
-  @@index([clientId])
-}
-
-model PosterTemplateVersion {
-  id                String   @id @default(cuid())
-  templateId        String
-  template          PosterTemplate @relation("versions", fields: [templateId], references: [id], onDelete: Cascade)
-  versionNumber     Int
-  description       String?
-
-  // Immutable template configuration
-  baseFilePath      String?
-  baseWidth         Int      @default(1080)
-  baseHeight        Int      @default(1080)
-  safeZoneJson      Json
-  layersJson        Json
-  defaultFormats    String[]
-
-  // Audit info
-  createdBy         String?
-  createdAt         DateTime @default(now())
-
-  // Link back to Template.currentVersionId for queries
-  currentForTemplate PosterTemplate? @relation("current")
-
-  // PosterSets that were generated using this version
-  posterSets        PosterSet[]
-
-  @@unique([templateId, versionNumber])
-  @@index([templateId, versionNumber])
-  @@index([templateId])
-}
-
-model TemplateVersionAudit {
-  id               String   @id @default(cuid())
-  templateId       String
-  previousVersion  Int?
-  newVersion       Int
-  reason           String?
-  userId           String?
-  createdAt        DateTime @default(now())
-
-  @@index([templateId])
-  @@index([createdAt])
-}
-
-model AuditEvent {
-  id               String         @id @default(cuid())
-  clientId         String
-  client           Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  eventType        AuditEventType
-  severity         AuditSeverity  @default(info)
-
-  // Entity references (context for the event)
-  entityType       String?  // 'template', 'posterSet', 'poster', 'schedule', 'dispatch', etc.
-  entityId         String?  // ID of the affected entity
-  relatedEntityId  String?  // Secondary entity (e.g., formatId for format retry)
-
-  // Event details
-  action           String   // 'create', 'update', 'delete', 'send', 'retry', etc.
-  description      String   // Human-readable description
-  details          Json?    // Arbitrary JSON: before/after diffs, parameters, etc.
-
-  // Change tracking
-  previousValue    String?  // JSON string of old value
-  newValue         String?  // JSON string of new value
-
-  // Who and when
-  userId           String?
-  ipAddress        String?
-  userAgent        String?
-  createdAt        DateTime @default(now())
-
-  // Status
-  success          Boolean  @default(true)
-  errorMessage     String?
-
-  @@index([clientId, createdAt])
-  @@index([entityType, entityId])
-  @@index([eventType])
-  @@index([createdAt])
-  @@index([userId])
-}
-
-model PosterSet {
-  id                  String     @id @default(cuid())
-  clientId            String
-  client              Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  templateId          String
-  template            PosterTemplate @relation(fields: [templateId], references: [id])
-  templateVersionId   String?
-  templateVersion     PosterTemplateVersion? @relation(fields: [templateVersionId], references: [id])
-
-  // hash of the source sheet row — used for diffing / idempotency
-  sourceRowHash       String
-  caption             String?
-  // raw row + merge variables
-  dataJson            Json
-  // recipient group filter for dispatch (from the sheet's recipient_group column)
-  recipientGroup      String?
-  scheduledFor        DateTime?
-  // next occurrence the scheduler should fire; advanced after each fire, null when exhausted
-  nextFireAt          DateTime?
-  frequency           Frequency  @default(once)
-  recurrenceRule      String?
-  status              SetStatus  @default(pending)
-  // JSON array of {formatId, error} — tracks render failures per format
-  renderErrors        String?
-  createdAt           DateTime   @default(now())
-
-  posters             Poster[]
-  sendLogs            SendLog[]
-  aiUsage             AiUsage[]
-
-  // Phase 1: Bulk Generation
-  bulkJobId           String?
-  bulkJob             BulkGenerationJob? @relation(fields: [bulkJobId], references: [id])
-  variations          ContentVariation[]
-
-  @@unique([clientId, sourceRowHash])
-  @@index([clientId, status])
-  @@index([nextFireAt])
-  @@index([templateVersionId])
-  @@index([bulkJobId])
-}
-
-model Poster {
-  id               String       @id @default(cuid())
-  setId            String
-  set              PosterSet    @relation(fields: [setId], references: [id], onDelete: Cascade)
-  clientId         String
-  client           Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  formatId         String
-  format           SocialFormat @relation(fields: [formatId], references: [id])
-
-  fileName         String
-  localCachePath   String?
-  driveFileId      String?
-  driveViewUrl     String?
-  driveDownloadUrl String?
-  width            Int
-  height           Int
-  fileSizeBytes    Int?
-
-  // Backup location tracking: 'drive' (on Drive), 'cache_only' (only in cache), 'failed' (not stored)
-  backupLocation   String       @default("cache_only")
-  backupReason     String?      // Reason if backup is not on Drive (error message)
-
-  status           PosterStatus @default(pending)
-  lastAttemptAt    DateTime?
-  sentAt           DateTime?
-  createdAt        DateTime     @default(now())
-
-  // Phase 1: Approval Workflow
-  approvals        Approval[]
-
-  @@unique([setId, formatId])
-  @@index([clientId, status])
-}
-
-model Recipient {
-  id        String   @id @default(cuid())
-  clientId  String
-  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  name      String
-  phone     String
-  groupTag  String?
-  active    Boolean  @default(true)
-  valid     Boolean  @default(true)
-  lastSentAt DateTime?
-  createdAt DateTime @default(now())
-
-  sendLogs  SendLog[]
-
-  @@index([clientId, groupTag])
-  @@index([clientId, active])
-}
-
-model SendLog {
-  id          String     @id @default(cuid())
-  clientId    String
-  client      Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  setId       String?
-  set         PosterSet? @relation(fields: [setId], references: [id], onDelete: SetNull)
-  recipientId String?
-  recipient   Recipient? @relation(fields: [recipientId], references: [id], onDelete: SetNull)
-
-  phone       String
-  format      String
-  status      SendStatus
-  attempts    Int        @default(1)
-  latencyMs   Int?
-  error       String?
-  createdAt   DateTime   @default(now())
-
-  @@index([clientId, status])
-  @@index([createdAt])
-}
-
-model SyncLog {
-  id        String     @id @default(cuid())
-  clientId  String
-  client    Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  added     Int        @default(0)
-  updated   Int        @default(0)
-  skipped   Int        @default(0)
-  status    SyncStatus
-  durationMs Int?
-  error     String?
-  createdAt DateTime   @default(now())
-
-  @@index([clientId, createdAt])
-}
-
-// Generation session tracking for resumable generation
-model GenerationSession {
-  id                String   @id @default(cuid())
-  clientId          String
-  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Job metadata
-  jobId             String   @unique  // BullMQ job ID for idempotency
-  templateId        String
-  formatIds         String[] // JSON array of format IDs
-  mode              String   @default("template")  // template | ai
-  prompt            String?  // for AI mode
-
-  // Progress tracking
-  totalRows         Int      // total rows to process
-  currentRowIndex   Int      @default(0)  // 0-indexed
-  completedSets     Int      @default(0)
-  completedPosters  Int      @default(0)
-
-  // Status
-  status            String   @default("in_progress")  // in_progress | completed | cancelled | failed
-  error             String?  // error message if status = failed
-
-  // Timestamps
-  startedAt         DateTime @default(now())
-  completedAt       DateTime?
-
-  @@unique([clientId, jobId])
-  @@index([clientId, status])
-  @@index([status])
-}
-
-// AI generation usage tracking for billing
-model AiUsage {
-  id                String   @id @default(cuid())
-  clientId          String
-  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  posterSetId       String?
-  set               PosterSet? @relation(fields: [posterSetId], references: [id], onDelete: SetNull)
-
-  // Generation details
-  prompt            String
-  model             String   // e.g., 'gpt-image-1', 'dall-e-3'
-  imageCount        Int      @default(1)  // number of images generated
-  // Billing
-  creditsUsed       Decimal  @default(0)  // credits deducted from account
-  estimatedCostUSD  Decimal  @default(0)  // estimated cost in USD
-  status            String   @default("pending")  // pending | success | failed
-  error             String?  // error message if status = failed
-  createdAt         DateTime @default(now())
-
-  @@index([clientId, createdAt])
-  @@index([status])
-}
-
-// AI Generation System - Brand Profile
-model ClientBrandProfile {
-  id                String   @id @default(cuid())
-  clientId          String   @unique
-  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Basic Info
-  businessName      String   @default("")
-  industry          String   @default("")
-  subIndustry       String?
-  businessDescription String?
-
-  // Brand Identity
-  personality       String?  // e.g., "professional", "playful", "sophisticated"
-  preferredStyle    String?  // Reference to StylePreset id
-  preferredTone     String?  // e.g., "friendly", "formal", "casual"
-
-  // Visual Preferences
-  colorPalette      Json?    // {primary, secondary, accent, neutrals}
-  preferredImagery  String[]
-  preferredComposition String?  // Reference to CompositionPreset id
-
-  // Audience & Goals
-  targetAudience    String?
-  campaignGoals     String[]
-
-  // Keywords
-  keywords          String[]
-  negativeKeywords  String[]
-
-  // Quality Preferences
-  visualQuality     String?  // "draft", "professional", "premium"
-  lightingPreference String?
-  aspectRatioPreference String?
-
-  // Audit
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @default(now()) @updatedAt
-  updatedBy         String?
-  isActive          Boolean  @default(true)
-  generationCount   Int      @default(0)
-
-  @@index([clientId])
-}
-
-// AI Generation History
-model AIGenerationHistory {
-  id                String   @id @default(cuid())
-  clientId          String
-  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Input
-  userPrompt        String
-  optimizedPrompt   String
-  industryDetected  String?
-  styleUsed         String?
-  compositionUsed   String?
-
-  // Generation
-  generationMethod  String   @default("ai")  // "ai", "template", "inspiration"
-  openAIModel       String?
-  openAIImageUrl    String?
-
-  // Output
-  posterSetId       String?
-
-  // Quality
-  qualityScore      Decimal?
-  qualityChecksPassed Boolean?
-  qualityCheckDetails Json?
-
-  // Review
-  aiReviewScore     Decimal?
-  aiReviewDetails   Json?
-
-  // User Feedback
-  userFeedback      String?  // "liked", "regenerated", "edited", "rejected"
-
-  // Audit
-  createdAt         DateTime @default(now())
-  durationMs        Int?
-
-  @@index([clientId, createdAt])
-  @@index([userFeedback])
-}
-
-// Prompt History
-model PromptHistory {
-  id                String   @id @default(cuid())
-  clientId          String
-  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  userPrompt        String
-  optimizedPrompt   String
-
-  // Effectiveness
-  generationAttempts Int @default(1)
-  successCount      Int @default(0)
-  successRate       Decimal?
-
-  // Feedback
-  userLikes         Int @default(0)
-  userRejects       Int @default(0)
-  avgQualityScore   Decimal?
-
-  // Metadata
-  industry          String?
-  createdAt         DateTime @default(now())
-  lastUsedAt        DateTime?
-
-  @@index([clientId])
-}
-
-// Feedback Tracker
-model FeedbackTracker {
-  id                String   @id @default(cuid())
-  generationId      String?
-  clientId          String
-  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Action
-  action            String   // "download", "like", "regenerate", "edit", "reject"
-
-  // Context
-  actionContext     Json?
-
-  // Timestamp
-  createdAt         DateTime @default(now())
-
-  @@index([clientId, createdAt])
-  @@index([action])
-}
-
-// Style Presets
-model StylePreset {
-  id                String   @id @default(cuid())
-  name              String   @unique
-  description       String?
-
-  // Visual Definition
-  colorTone         String?
-  photographyStyle  String?
-  composition       String?
-
-  // Prompt Keywords
-  promptKeywords    String[]
-
-  // Industry Applicability
-  applicableIndustries String[]
-
-  // Audit
-  createdAt         DateTime @default(now())
-  isActive          Boolean  @default(true)
-
-  @@index([isActive])
-}
-
-// Composition Presets
-model CompositionPreset {
-  id                String   @id @default(cuid())
-  name              String   @unique
-  description       String?
-
-  // Technical
-  aspectRatios      String[]
-  promptInstructions String?
-  safeZone          Json?    // {top, bottom, left, right}
-
-  // Audit
-  createdAt         DateTime @default(now())
-  isActive          Boolean  @default(true)
-
-  @@index([isActive])
-}
-
-model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String
-  passwordHash String
-  role         UserRole @default(Viewer)
-  // Explicit client grant list for non-admins. Admins (role=Admin) always have
-  // global access regardless of this list; for other roles an empty list means
-  // NO client access (access must be granted explicitly).
-  clientIds    String[]
-  lastActiveAt DateTime?
-  createdAt    DateTime @default(now())
-
-  // Phase 1: Approval Workflow relationships
-  approvalsGiven Approval[] @relation("approver")
-  approvalComments AuditCommentApproval[]
-}
-
-// ============================================================
-// PHASE 1.1: Foundation Models (Brand Kit, Calendar, Workflow)
-// ============================================================
-
-// Brand Kit Models
-model BrandAsset {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  type         String   // "logo", "image", "icon", "pattern"
-  name         String
-  description  String?
-  fileId       String   // Google Drive file ID
-  mimeType     String   // "image/png", "image/jpeg", etc
-  fileSizeBytes Int
-
-  // Usage metadata
-  isPrimary    Boolean  @default(false)
-  usageCount   Int      @default(0)
-  lastUsedAt   DateTime?
-
-  // Dimensions (for images)
-  width        Int?
-  height       Int?
-
-  // Audit
-  uploadedBy   String?
-  uploadedAt   DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([clientId])
-  @@index([type])
-}
-
-model ColorPalette {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  name         String
-  description  String?
-  isActive     Boolean  @default(true)
-
-  // Color definitions
-  primary      String   // hex color #RRGGBB
-  secondary    String?  // hex color
-  accent       String?  // hex color
-  neutral      String?  // hex color
-  background  String?  // hex color
-  text         String?  // hex color
-  error        String?  // hex color
-  success      String?  // hex color
-  warning      String?  // hex color
-
-  // Usage metadata
-  usageCount   Int      @default(0)
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([clientId])
-}
-
-model FontConfiguration {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  name         String
-  description  String?
-
-  // Font selections
-  headingFont  String   // Font family name
-  bodyFont     String   // Font family name
-  accentFont   String?  // Font family name
-
-  // Font sizes
-  h1Size       Int      @default(48)
-  h2Size       Int      @default(36)
-  h3Size       Int      @default(28)
-  bodySize     Int      @default(16)
-  captionSize  Int      @default(12)
-
-  // Font weights
-  headingWeight String  @default("700") // "400", "600", "700", etc
-  bodyWeight   String  @default("400")
-
-  isActive     Boolean  @default(true)
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([clientId])
-}
-
-model ToneOfVoice {
-  id           String   @id @default(cuid())
-  clientId     String   @unique
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Voice descriptors
-  personality  String   // "professional", "playful", "formal", "casual", etc
-  descriptors  String[] // ["friendly", "authentic", "bold", "sophisticated"]
-  tone         String[] // ["encouraging", "informative", "entertaining"]
-
-  // Voice guidelines
-  doList       String[] // What to say
-  dontList     String[] // What NOT to say
-  examples     String[] // Example phrases
-
-  isActive     Boolean  @default(true)
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([clientId])
-}
-
-model CompanyInfo {
-  id           String   @id @default(cuid())
-  clientId     String   @unique
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Basic info
-  companyName  String
-  website      String?
-  email        String?
-  phone        String?
-  address      String?
-
-  // Social media
-  instagramHandle String?
-  facebookHandle  String?
-  twitterHandle   String?
-  linkedinHandle  String?
-  youtubeHandle   String?
-  tikTokHandle    String?
-
-  // Additional info
-  industry     String?
-  employeeCount String?
-  founded      Int?
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-}
-
-// Content Calendar Models
-model ContentCalendar {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  title        String
-  description  String?
-  month        Int      // 1-12
-  year         Int      // 2026, etc
-
-  isActive     Boolean  @default(true)
-
-  events       ScheduledContent[]
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@unique([clientId, month, year])
-  @@index([clientId])
-}
-
-model ScheduledContent {
-  id           String   @id @default(cuid())
-  calendarId   String
-  calendar     ContentCalendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
-
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  title        String
-  description  String?
-  scheduledDate DateTime
-  scheduledTime String?  // "HH:MM" format
-
-  contentType  String   // "poster", "story", "carousel", etc
-  platforms    String[] // ["instagram", "facebook", "linkedin"]
-
-  draftPosterId String?  // Reference to PosterSet if content exists
-  status       String   @default("draft") // "draft", "approved", "scheduled", "published"
-
-  tags         String[] // Custom tags/categories
-  notes        String?
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([calendarId])
-  @@index([clientId])
-  @@index([scheduledDate])
-}
-
-model RecurringPost {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  title        String
-  description  String?
-
-  // Recurrence
-  frequency    String   // "daily", "weekly", "monthly", "yearly"
-  dayOfWeek    Int?     // 0-6 for weekly
-  dayOfMonth   Int?     // 1-31 for monthly
-  month        String?  // For yearly
-
-  startDate    DateTime
-  endDate      DateTime?
-
-  // Content
-  templatePosterId String?
-  platforms    String[]
-  tags         String[]
-
-  isActive     Boolean  @default(true)
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([clientId])
-}
-
-model PostingTimeMetric {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  platform     String   // "instagram", "facebook", "linkedin", "tiktok"
-  dayOfWeek    Int      // 0-6
-  hour         Int      // 0-23
-
-  avgEngagement Float   // Average engagement rate
-  postCount    Int      // Number of posts at this time
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@unique([clientId, platform, dayOfWeek, hour])
-  @@index([clientId])
-}
-
-model HolidayEvent {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  name         String
-  date         DateTime
-  country      String?
-
-  // Content suggestions
-  suggestedContentTypes String[] // ["offer", "celebration", "awareness"]
-  suggestedCaptions String[]
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([clientId])
-  @@index([date])
-}
-
-// Bulk Generation Models
-model BulkGenerationJob {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  type         String   // "weekly", "monthly", "festival", "product", "variations"
-  title        String
-  description  String?
-
-  // Job parameters
-  startDate    DateTime?
-  endDate      DateTime?
-  parameters   Json     // Type-specific parameters
-
-  // Progress
-  status       String   @default("pending") // "pending", "processing", "completed", "failed"
-  progress     Int      @default(0) // 0-100
-  totalItems   Int      @default(0)
-  completedItems Int    @default(0)
-
-  // Results
-  generatedPosters PosterSet[]
-  errorMessage String?
-
-  // Audit
-  createdBy    String?
-  createdAt    DateTime @default(now())
-  startedAt    DateTime?
-  completedAt  DateTime?
-
-  @@index([clientId])
-  @@index([status])
-}
-
-model ContentVariation {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  originalPosterId String
-  originalPoster PosterSet @relation(fields: [originalPosterId], references: [id], onDelete: Cascade)
-
-  variantType  String   // "caption", "image", "color", "layout"
-  variantName  String
-
-  // AB Test info
-  testName     String?
-  testGroup    String?  // "control", "variant_a", "variant_b"
-
-  metrics      Json?    // engagement metrics, performance data
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([clientId])
-  @@index([originalPosterId])
-}
-
-// Approval Workflow Models
-model Approval {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  posterId     String
-  poster       Poster   @relation(fields: [posterId], references: [id], onDelete: Cascade)
-
-  status       String   @default("pending") // "pending", "approved", "rejected", "published"
-  requiredApprovers Int  @default(1)
-  approvalCount Int     @default(0)
-
-  // Approver info
-  approverId   String?
-  approver     User?    @relation(fields: [approverId], references: [id], name: "approver")
-  approvedAt   DateTime?
-
-  // Rejection info
-  rejectionReason String?
-  rejectedAt   DateTime?
-
-  comments     AuditCommentApproval[]
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([clientId])
-  @@index([posterId])
-  @@index([status])
-}
-
-model AuditCommentApproval {
-  id           String   @id @default(cuid())
-  approvalId   String
-  approval     Approval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
-
-  userId       String
-  user         User     @relation(fields: [userId], references: [id])
-
-  comment      String
-  type         String   @default("feedback") // "feedback", "revision", "approved", "rejected"
-
-  createdAt    DateTime @default(now())
-
-  @@index([approvalId])
-}
-
-model NotificationPreference {
-  id           String   @id @default(cuid())
-  clientId     String
-  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Email notifications
-  emailOnApprovalNeeded Boolean @default(true)
-  emailOnApprovalDecision Boolean @default(true)
-  emailOnContentPublished Boolean @default(true)
-  emailOnGenerationComplete Boolean @default(true)
-
-  // Slack/Webhook
-  slackWebhook String?
-  notifyViaSlack Boolean @default(false)
-
-  // Preferences
-  digestFrequency String @default("immediate") // "immediate", "daily", "weekly"
-
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@unique([clientId])
-}
-
-/* ============================================================
-   PHASE 3: Brand Memory & AI Intelligence Layer
-   ============================================================ */
-
-// AI Memory Store — Persistent learning from generations
-model BrandMemory {
-  id              String   @id @default(cuid())
-  clientId        String
-  client          Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Memory category
-  memoryType      String   // "color", "font", "layout", "cta", "image_style", "prompt_fragment", "keyword", "writing_style"
-
-  // The learned value
-  value           String   // The actual value learned (hex color, font name, layout description, etc)
-  description     String?  // Human-readable description of this memory
-
-  // Confidence and scoring
-  confidenceScore Decimal  @default(0.5) // 0.0 - 1.0, higher = more confident this is correct
-  usageCount      Int      @default(1)   // How many times this memory has been used
-  successCount    Int      @default(0)   // How many times this memory led to approved/successful generation
-  failureCount    Int      @default(0)   // How many times this memory was rejected/edited
-
-  // Context metadata
-  sourceType      String   // "approved_poster", "quality_history", "user_feedback", "pattern_detected"
-  sourceId        String?  // Reference to PosterSet, quality record, etc
-
-  // Temporal tracking
-  discoveredAt    DateTime @default(now())
-  lastUsedAt      DateTime?
-  lastSuccessAt   DateTime?
-
-  // Status
-  isActive        Boolean  @default(true)
-  isPinned        Boolean  @default(false) // Founder-marked as important
-
-  @@index([clientId, memoryType])
-  @@index([clientId, isActive])
-  @@index([clientId, confidenceScore])
-}
-
-// Generation Context — Stores the full context used for each generation
-model GenerationContext {
-  id                String   @id @default(cuid())
-  clientId          String
-  client            Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Input
-  userPrompt        String
-  generationMode    String   // "template", "ai", "inspiration"
-  selectedFormats   String[] // Format IDs
-
-  // Context components used
-  brandKitId        String?  // Brand Kit state snapshot
-  promptTemplateId  String?  // Template used
-  brandMemoriesUsed String[] // Memory IDs that were included
-
-  // Built context
-  optimizedPrompt   String   // Final prompt sent to OpenAI
-  contextScore      Decimal? // How complete/confident the context was (0-1)
-
-  // Generation outcome
-  posterSetId       String?  // Resulting generation
-  qualityScore      Decimal? // Final quality score
-  userApproved      Boolean? // Did founder approve the result
-  userFeedback      String?  // "approved", "edited", "regenerated", "rejected"
-
-  // Timing
-  generationDurationMs Int?
-  createdAt         DateTime @default(now())
-
-  @@index([clientId, createdAt])
-  @@index([generationMode])
-}
-
-// Brain State — Tracks overall AI memory health per client
-model BrainState {
-  id              String   @id @default(cuid())
-  clientId        String   @unique
-  client          Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  // Memory statistics
-  totalMemories   Int      @default(0)
-  activeMemories  Int      @default(0)
-  avgConfidence   Decimal  @default(0.5)
-
-  // Learning statistics
-  generationsAnalyzed Int  @default(0)
-  memoriesDiscovered  Int  @default(0)
-  successRate     Decimal  @default(0.5) // % of generations that were approved
-
-  // Health metrics
-  lastLearningAt  DateTime?
-  nextLearningSuggestion String? // AI recommendation for what to improve
-
-  updatedAt       DateTime @updatedAt
-}
-

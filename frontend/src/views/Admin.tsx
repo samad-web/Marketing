@@ -29,7 +29,7 @@ export function AdminView() {
         description="Manage all clients, integrations, and settings"
       />
 
-      <Card title="Clients" sub="Open a client to view its dashboard" right={user?.role === 'Admin' && <button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}><Icon name="plus" size={14} />New client</button>}>
+      <Card title="Clients" sub="Open a client to view its dashboard" right={<button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}><Icon name="plus" size={14} />New client</button>}>
         {clients.length === 0 ? <Empty label='No clients yet. Use the "New client" button to add one.' /> : (
           <div className="admin-grid">
             {clients.map((cl) => (

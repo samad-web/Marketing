@@ -1,5 +1,6 @@
 import sharp, { Sharp } from 'sharp';
 import { z } from 'zod';
+import { measureText } from '../text.service.js';
 
 export const BrandElementsSchema = z.object({
   logoBuffer: z.instanceof(Buffer).optional(),
@@ -255,8 +256,9 @@ export class BrandOverlayService {
     const availableWidth = safeRight - safeLeft - 2 * padding;
     const constrainedMaxWidth = maxWidth ? Math.min(maxWidth, availableWidth) : availableWidth;
 
-    // Estimate text dimensions (rough approximation)
-    const estimatedTextWidth = Math.min(constrainedMaxWidth, content.length * fontSize * 0.6);
+    // Measure text using actual font metrics (replaces old 0.6 heuristic)
+    // Font weight is assumed to be 400 (normal) for brand overlays
+    const estimatedTextWidth = Math.min(constrainedMaxWidth, measureText(content, fontSize, fontFamily, 400));
     const textHeight = fontSize + padding * 2;
 
     // Calculate position

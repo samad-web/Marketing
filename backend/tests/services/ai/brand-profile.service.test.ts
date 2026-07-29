@@ -16,7 +16,11 @@ describe('BrandProfileService', () => {
       delete: vi.fn(),
       incrementGenerationCount: vi.fn(),
     };
-    vi.mocked(BrandProfileRepository).mockImplementation(() => mockRepository);
+    // Must be a `function`, not an arrow — the service calls `new BrandProfileRepository()`
+    // and arrows aren't constructible. Returning an object from a constructor wins over `this`.
+    vi.mocked(BrandProfileRepository).mockImplementation(function () {
+      return mockRepository;
+    } as any);
     service = new BrandProfileService();
   });
 
@@ -33,7 +37,8 @@ describe('BrandProfileService', () => {
 
       const result = await service.createBrandProfile(clientId, data);
 
-      expect(mockRepository.create).toHaveBeenCalledWith(clientId, data);
+      // The service folds clientId into the create payload as well as passing it positionally.
+      expect(mockRepository.create).toHaveBeenCalledWith(clientId, { clientId, ...data });
       expect(result.businessName).toBe('Test Business');
     });
 

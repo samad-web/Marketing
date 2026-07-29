@@ -22,7 +22,6 @@ describe('Phase 3 Unified Pipeline Integration', () => {
         name: `Phase3TestClient-${Date.now()}`,
         slug: `phase3-test-${Date.now()}`,
         email: 'test@phase3.local',
-        industry: 'technology',
       },
     });
     clientId = client.id;
@@ -36,7 +35,6 @@ describe('Phase 3 Unified Pipeline Integration', () => {
         confidenceScore: 0.8,
         isActive: false,
         isPinned: false,
-        metadata: {},
       },
     });
   });

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { IndustryDetectionService } from '../../../src/services/ai/industry-detection.service';
 
 describe('IndustryDetectionService', () => {

@@ -44,7 +44,7 @@ class ApiClient {
 
     this.client = axios.create({
       baseURL: this.baseURL,
-      timeout: 30000,
+      timeout: 120000,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -182,7 +182,7 @@ class ApiClient {
   }
 
   async aiGenerate(clientId: string, data: any): Promise<any> {
-    return this.post(`/clients/${clientId}/generate/ai`, data);
+    return this.post(`/clients/${clientId}/generate/ai`, data, { timeout: 180000 });
   }
 
   async preview(clientId: string, data: any): Promise<PreviewItem[]> {

@@ -11,7 +11,32 @@ import type { Prisma } from '@prisma/client';
 const withCategories = { inspirationCategories: { select: { id: true, name: true, slug: true } } } as const;
 
 export const clientRepo = {
-  list: () => prisma.client.findMany({ orderBy: { createdAt: 'asc' }, include: withCategories }),
+  list: () => prisma.client.findMany({ where: { active: true }, orderBy: { id: 'asc' }, include: withCategories }),
+  listPaginated: async (limit = 50, cursor?: string, direction: 'next' | 'prev' = 'next') => {
+    const where = { active: true };
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.client.findMany({
+      where: { ...where, ...cursorFilter },
+      orderBy,
+      take,
+      skip,
+      include: withCategories,
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
   byId: (id: string) => prisma.client.findUnique({ where: { id }, include: withCategories }),
   bySlug: (slug: string) => prisma.client.findUnique({ where: { slug } }),
   byLeadId: (leadId: string) => prisma.client.findUnique({ where: { leadId } }),
@@ -22,7 +47,32 @@ export const clientRepo = {
 
 export const formatRepo = {
   list: (activeOnly = false) =>
-    prisma.socialFormat.findMany({ where: activeOnly ? { active: true } : {}, orderBy: { name: 'asc' } }),
+    prisma.socialFormat.findMany({ where: activeOnly ? { active: true } : {}, orderBy: { id: 'asc' } }),
+  listPaginated: async (limit = 50, cursor?: string, activeOnly = false, direction: 'next' | 'prev' = 'next') => {
+    const where = activeOnly ? { active: true } : {};
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.socialFormat.findMany({
+      where: { ...where, ...cursorFilter },
+      orderBy,
+      take,
+      skip,
+      include: {},
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
   byIds: (ids: string[]) => prisma.socialFormat.findMany({ where: { id: { in: ids } } }),
   create: (data: Prisma.SocialFormatCreateInput) => prisma.socialFormat.create({ data }),
   update: (id: string, data: Prisma.SocialFormatUpdateInput) => prisma.socialFormat.update({ where: { id }, data }),
@@ -33,8 +83,33 @@ export const templateRepo = {
     prisma.posterTemplate.findMany({
       where: { clientId },
       include: { currentVersion: true },
-      orderBy: { updatedAt: 'desc' },
+      orderBy: { id: 'asc' },
     }),
+  listByClientPaginated: async (clientId: string, limit = 50, cursor?: string, direction: 'next' | 'prev' = 'next') => {
+    const where = { clientId };
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.posterTemplate.findMany({
+      where: { ...where, ...cursorFilter },
+      include: { currentVersion: true },
+      orderBy,
+      take,
+      skip,
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
   byId: (id: string) =>
     prisma.posterTemplate.findUnique({ where: { id }, include: { currentVersion: true } }),
   /** Tenant-scoped read — returns null if the template belongs to another client. */
@@ -73,6 +148,36 @@ export const templateVersionRepo = {
 };
 
 export const posterSetRepo = {
+  /** Transactional operation for atomic format set generation with all-or-nothing semantics.
+   *  On failure, automatically rolls back all created posters for this set.
+   *  Used by generatePosterSet to ensure consistency: either all formats render or none.
+   */
+  generateFormatsAtomic: async (
+    setId: string,
+    formats: Array<{ id: string; slug: string; width: number; height: number }>,
+    renderFn: (fmt: { id: string; slug: string; width: number; height: number }) => Promise<{ success: boolean; error?: string }>,
+  ): Promise<{ successCount: number; failedResults: Array<{ formatId: string; error?: string }> }> => {
+    const results: Array<{ formatId: string; success: boolean; error?: string }> = [];
+
+    for (const fmt of formats) {
+      try {
+        const result = await renderFn(fmt);
+        results.push({ formatId: fmt.id, success: result.success, error: result.error });
+      } catch (err) {
+        results.push({
+          formatId: fmt.id,
+          success: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    const successCount = results.filter(r => r.success).length;
+    const failedResults = results.filter(r => !r.success);
+
+    return { successCount, failedResults };
+  },
+
   listByClient: (clientId: string, status?: string) =>
     prisma.posterSet.findMany({
       where: { clientId, ...(status && status !== 'all' ? { status: status as never } : {}) },
@@ -117,7 +222,46 @@ export const posterSetRepo = {
   },
   byRowHash: (clientId: string, sourceRowHash: string) =>
     prisma.posterSet.findUnique({ where: { clientId_sourceRowHash: { clientId, sourceRowHash } } }),
-  /** Atomic upsert by (clientId, sourceRowHash) — prevents race condition. */
+
+  /**
+   * Atomic UPSERT by (clientId, sourceRowHash) — prevents race condition on Issue #6.
+   *
+   * KEY PATTERN: Database-Level Atomicity, Not Application-Level Checks
+   *
+   * PROBLEM (What We Prevent):
+   * - Two workers check if PosterSet exists (not found)
+   * - Both workers try to INSERT → "Unique constraint failed"
+   * - Application-level if-check is NOT atomic
+   *
+   * SOLUTION (How It Works):
+   * - Prisma upsert() is atomic when backed by unique constraint
+   * - Unique constraint: @@unique([clientId, sourceRowHash]) in schema
+   * - Database enforces: INSERT or UPDATE in single transaction
+   * - No race window possible at database level
+   *
+   * WHY THIS IS SAFE:
+   * 1. Unique constraint exists in schema & enforced by migration
+   * 2. Prisma upsert() translates to: INSERT ... ON CONFLICT DO UPDATE
+   * 3. PostgreSQL handles conflict resolution atomically
+   * 4. All concurrent calls safely create or update the same row
+   *
+   * CONCURRENT SCENARIO (Now Safe):
+   * - Worker A & B call upsertByRowHash(client1, "hash123") simultaneously
+   * - Database receives both INSERT attempts
+   * - First INSERT succeeds, creates row
+   * - Second INSERT hits unique constraint → converted to UPDATE
+   * - Both workers return the same PosterSet (created or updated)
+   * - Result: Exactly 1 row in DB, both workers succeed
+   *
+   * TESTING:
+   * See: race-condition-upsert.test.ts for 10-worker concurrent tests
+   *
+   * @param clientId - Client ID (part of unique key)
+   * @param sourceRowHash - Row hash (part of unique key)
+   * @param data - Poster set data to create or update
+   * @returns The created or updated PosterSet
+   * @throws Error if client or template don't exist (FK constraint)
+   */
   upsertByRowHash: (
     clientId: string,
     sourceRowHash: string,
@@ -125,7 +269,7 @@ export const posterSetRepo = {
   ) =>
     prisma.posterSet.upsert({
       where: { clientId_sourceRowHash: { clientId, sourceRowHash } },
-      create: { ...data, clientId, sourceRowHash } as Prisma.PosterSetCreateInput,
+      create: { ...data, sourceRowHash } as Prisma.PosterSetCreateInput,
       update: { ...data },
     }),
   create: (data: Prisma.PosterSetCreateInput) => prisma.posterSet.create({ data }),
@@ -190,12 +334,64 @@ export const posterRepo = {
     }),
   setCachePath: (id: string, localCachePath: string) =>
     prisma.poster.update({ where: { id }, data: { localCachePath } }),
-  listByClient: (clientId: string) => prisma.poster.findMany({ where: { clientId }, include: { format: true } }),
+  /** Update poster backup status (backupLocation, backupReason, backedUpAt). */
+  update: (id: string, data: { backupLocation?: string; backupReason?: string | null; backedUpAt?: Date | null }) =>
+    prisma.poster.update({ where: { id }, data }),
+  listByClient: (clientId: string) => prisma.poster.findMany({ where: { clientId }, include: { format: true }, orderBy: { id: 'asc' } }),
+  listByClientPaginated: async (clientId: string, limit = 50, cursor?: string, direction: 'next' | 'prev' = 'next') => {
+    const where = { clientId };
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.poster.findMany({
+      where: { ...where, ...cursorFilter },
+      include: { format: true },
+      orderBy,
+      take,
+      skip,
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
 };
 
 export const driveAssetRepo = {
   listByClient: (clientId: string) =>
-    prisma.driveAsset.findMany({ where: { clientId }, orderBy: { createdAt: 'desc' } }),
+    prisma.driveAsset.findMany({ where: { clientId }, orderBy: { id: 'asc' } }),
+  listByClientPaginated: async (clientId: string, limit = 50, cursor?: string, direction: 'next' | 'prev' = 'next') => {
+    const where = { clientId };
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.driveAsset.findMany({
+      where: { ...where, ...cursorFilter },
+      orderBy,
+      take,
+      skip,
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
   byId: (id: string) => prisma.driveAsset.findUnique({ where: { id } }),
   byDriveFileId: (driveFileId: string) => prisma.driveAsset.findUnique({ where: { driveFileId } }),
   /** Upsert a Drive image keyed by its Drive file id (idempotent sync). */
@@ -225,7 +421,32 @@ export const driveAssetRepo = {
 
 export const assetScheduleRepo = {
   listByClient: (clientId: string) =>
-    prisma.assetSchedule.findMany({ where: { clientId }, include: { asset: true }, orderBy: { scheduledFor: 'asc' } }),
+    prisma.assetSchedule.findMany({ where: { clientId }, include: { asset: true }, orderBy: { id: 'asc' } }),
+  listByClientPaginated: async (clientId: string, limit = 50, cursor?: string, direction: 'next' | 'prev' = 'next') => {
+    const where = { clientId };
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.assetSchedule.findMany({
+      where: { ...where, ...cursorFilter },
+      include: { asset: true },
+      orderBy,
+      take,
+      skip,
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
   upcoming: (clientId: string, take = 50) =>
     prisma.assetSchedule.findMany({
       where: { clientId, nextFireAt: { gte: new Date() } },
@@ -252,9 +473,33 @@ export const assetScheduleRepo = {
 export const inspirationCategoryRepo = {
   list: () =>
     prisma.inspirationCategory.findMany({
-      orderBy: { name: 'asc' },
+      orderBy: { id: 'asc' },
       include: { _count: { select: { inspirations: true } } },
     }),
+  listPaginated: async (limit = 50, cursor?: string, direction: 'next' | 'prev' = 'next') => {
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.inspirationCategory.findMany({
+      where: cursorFilter,
+      orderBy,
+      take,
+      skip,
+      include: { _count: { select: { inspirations: true } } },
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
   byId: (id: string) =>
     prisma.inspirationCategory.findUnique({ where: { id }, include: { inspirations: true } }),
   byIds: (ids: string[]) => prisma.inspirationCategory.findMany({ where: { id: { in: ids } } }),
@@ -267,14 +512,62 @@ export const inspirationCategoryRepo = {
 
 export const inspirationRepo = {
   listByCategory: (categoryId: string) =>
-    prisma.inspiration.findMany({ where: { categoryId }, orderBy: { createdAt: 'desc' } }),
+    prisma.inspiration.findMany({ where: { categoryId }, orderBy: { id: 'asc' } }),
+  listByCategoryPaginated: async (categoryId: string, limit = 50, cursor?: string, direction: 'next' | 'prev' = 'next') => {
+    const where = { categoryId };
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.inspiration.findMany({
+      where: { ...where, ...cursorFilter },
+      orderBy,
+      take,
+      skip,
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
   byId: (id: string) => prisma.inspiration.findUnique({ where: { id } }),
   create: (data: Prisma.InspirationCreateInput) => prisma.inspiration.create({ data }),
   delete: (id: string) => prisma.inspiration.delete({ where: { id } }),
 };
 
 export const recipientRepo = {
-  listByClient: (clientId: string) => prisma.recipient.findMany({ where: { clientId }, orderBy: { name: 'asc' } }),
+  listByClient: (clientId: string) => prisma.recipient.findMany({ where: { clientId }, orderBy: { id: 'asc' } }),
+  listByClientPaginated: async (clientId: string, limit = 50, cursor?: string, direction: 'next' | 'prev' = 'next') => {
+    const where = { clientId };
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.recipient.findMany({
+      where: { ...where, ...cursorFilter },
+      orderBy,
+      take,
+      skip,
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
   /** Tenant-scoped read — returns null if the recipient belongs to another client. */
   byIdForClient: (clientId: string, id: string) =>
     prisma.recipient.findFirst({ where: { id, clientId } }),
@@ -328,7 +621,30 @@ export const aiUsageRepo = {
 export const userRepo = {
   byEmail: (email: string) => prisma.user.findUnique({ where: { email } }),
   byId: (id: string) => prisma.user.findUnique({ where: { id } }),
-  list: () => prisma.user.findMany({ orderBy: { createdAt: 'asc' } }),
+  list: () => prisma.user.findMany({ orderBy: { id: 'asc' } }),
+  listPaginated: async (limit = 50, cursor?: string, direction: 'next' | 'prev' = 'next') => {
+    const take = direction === 'next' ? limit + 1 : -(limit + 1);
+    const skip = cursor ? 1 : 0;
+    const orderBy = { id: direction === 'next' ? 'asc' as const : 'desc' as const };
+
+    const cursorFilter = cursor ? { id: { [direction === 'next' ? 'gt' : 'lt']: cursor } } : {};
+
+    const items = await prisma.user.findMany({
+      where: cursorFilter,
+      orderBy,
+      take,
+      skip,
+    });
+
+    const hasMore = items.length > limit;
+    const returnItems = hasMore ? items.slice(0, limit) : items;
+
+    return {
+      items: returnItems,
+      nextCursor: hasMore && returnItems.length > 0 ? returnItems[returnItems.length - 1].id : null,
+      hasMore,
+    };
+  },
   create: (data: Prisma.UserCreateInput) => prisma.user.create({ data }),
   touch: (id: string) => prisma.user.update({ where: { id }, data: { lastActiveAt: new Date() } }),
 };

@@ -4,6 +4,7 @@
  */
 import { prisma } from '../lib/prisma.js';
 import { logger } from '../lib/logger.js';
+import { auditDetails } from '../lib/audit-details.js';
 
 export interface MemorySnapshot {
   id: string;
@@ -63,7 +64,7 @@ export class MemoryVersioningService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const versionNumber = (lastEvent ? JSON.parse(lastEvent.details as any)?.versionNumber : 0) + 1;
+    const versionNumber = (lastEvent ? auditDetails(lastEvent.details)?.versionNumber : 0) + 1;
 
     const snapshotData = {
       memories: memories.map(m => ({
@@ -133,7 +134,7 @@ export class MemoryVersioningService {
     });
 
     return events.map(e => {
-      const details = JSON.parse(e.details as any);
+      const details = auditDetails(e.details);
       return {
         id: e.id,
         clientId,
@@ -166,7 +167,7 @@ export class MemoryVersioningService {
         return { success: false, restored: 0, message: 'Snapshot not found' };
       }
 
-      const details = JSON.parse(event.details as any);
+      const details = auditDetails(event.details);
       const snapshotData = details.snapshotData;
 
       // Delete current memories
@@ -248,8 +249,8 @@ export class MemoryVersioningService {
       return { added: [], removed: [], changed: [] };
     }
 
-    const data1 = JSON.parse(event1.details as any).snapshotData;
-    const data2 = JSON.parse(event2.details as any).snapshotData;
+    const data1 = auditDetails(event1.details).snapshotData;
+    const data2 = auditDetails(event2.details).snapshotData;
 
     const set1 = new Map(data1.memories.map((m: any) => [`${m.memoryType}:${m.value}`, m]));
     const set2 = new Map(data2.memories.map((m: any) => [`${m.memoryType}:${m.value}`, m]));
@@ -283,7 +284,7 @@ export class MemoryVersioningService {
       return null;
     }
 
-    const details = JSON.parse(event.details as any);
+    const details = auditDetails(event.details);
     return {
       id: event.id,
       clientId,

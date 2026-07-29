@@ -81,7 +81,7 @@ describe('BrandProfileGeneratorService', () => {
 
       expect(prompt).toContain('TechFlow Solutions');
       expect(prompt).toContain('A software development company');
-      expect(prompt).toContain('json');
+      expect(prompt.toLowerCase()).toContain('json'); // prompt says "JSON"
     });
 
     it('should build prompt with only business name', () => {
@@ -90,7 +90,7 @@ describe('BrandProfileGeneratorService', () => {
       });
 
       expect(prompt).toContain('TechFlow Solutions');
-      expect(prompt).toContain('json');
+      expect(prompt.toLowerCase()).toContain('json'); // prompt says "JSON"
     });
   });
 });

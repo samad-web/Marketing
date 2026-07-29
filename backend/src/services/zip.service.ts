@@ -1,4 +1,6 @@
-import archiver from 'archiver';
+// archiver v8 is pure ESM and exports format classes; the old CJS
+// `archiver.create('zip', …)` factory no longer exists.
+import { ZipArchive } from 'archiver';
 import type { Writable } from 'node:stream';
 
 export interface ZipEntry {
@@ -12,7 +14,7 @@ export interface ZipEntry {
  */
 export function buildZip(entries: ZipEntry[], out: Writable): Promise<number> {
   return new Promise((resolve, reject) => {
-    const archive = archiver('zip', { zlib: { level: 9 } });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
     let total = 0;
     archive.on('error', reject);
     archive.on('data', (chunk: Buffer) => {

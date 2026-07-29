@@ -13,7 +13,8 @@ export async function listAssets(req: Request, res: Response) {
     res.json(await assetService.syncAssets(req.params.id));
     return;
   }
-  res.json(await driveAssetRepo.listByClient(req.params.id));
+  const result = await driveAssetRepo.listByClientPaginated(req.params.id, 100, undefined, 'next');
+  res.json(result.items);
 }
 
 export async function syncAssets(req: Request, res: Response) {
@@ -35,7 +36,8 @@ export async function deleteAsset(req: Request, res: Response) {
 /* ---------- asset schedules (scheduled send) ---------- */
 
 export async function listAssetSchedules(req: Request, res: Response) {
-  res.json(await assetScheduleRepo.listByClient(req.params.id));
+  const result = await assetScheduleRepo.listByClientPaginated(req.params.id, 100, undefined, 'next');
+  res.json(result.items);
 }
 
 const scheduleSchema = z.object({

@@ -1,4 +1,30 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+
+// The test client has no sheetId, so generation falls back to the global
+// GOOGLE_SHEET_ID — a live document this run has no access to. Serve fixed rows
+// instead: what's under test is the generation flow, not Google's ACLs.
+vi.mock('../../src/services/sheet.service.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/sheet.service.js')>();
+  return {
+    ...actual,
+    // headline + date are REQUIRED_COLUMNS (src/lib/sheet-validator.ts).
+    fetchRawRows: vi.fn(async () => ({
+      header: ['Headline', 'Date', 'Caption', 'CTA'],
+      rows: [
+        {
+          hash: 'test-row-hash-1',
+          cells: {
+            Headline: 'Test headline',
+            Date: '2026-08-01',
+            Caption: 'Test caption',
+            CTA: 'Learn more',
+          },
+        },
+      ],
+    })),
+  };
+});
+
 import { prisma } from '../../src/lib/prisma.js';
 import { runGeneration } from '../../src/services/generate.service.js';
 import { clientRepo, formatRepo, templateRepo, posterSetRepo } from '../../src/repositories/index.js';
@@ -37,12 +63,24 @@ describe('Generation Flow Integration Tests', () => {
       formatIds = [fmt1.id, fmt2.id];
     }
 
+    // Layout data lives on the version, not the template (see createTemplate in
+    // misc.controller.ts) — create the template, then wire up version 1.
     const template = await templateRepo.create({
       client: { connect: { id: clientId } },
       name: 'Test Template',
-      safeZoneJson: { top: 7, right: 7, bottom: 7, left: 7 },
-      layersJson: [],
-      defaultFormats: formatIds,
+    });
+    const version = await prisma.posterTemplateVersion.create({
+      data: {
+        templateId: template.id,
+        versionNumber: 1,
+        description: 'Initial version',
+        safeZoneJson: { top: 7, right: 7, bottom: 7, left: 7 },
+        layersJson: [],
+        defaultFormats: formatIds,
+      },
+    });
+    await templateRepo.update(template.id, {
+      currentVersion: { connect: { id: version.id } },
     });
     templateId = template.id;
   });
@@ -91,20 +129,29 @@ describe('Generation Flow Integration Tests', () => {
   });
 
   it('should not create duplicate sets for same row hash', async () => {
+    // Name the row explicitly: without rowHashes, runGeneration filters out rows
+    // it has already generated, so the second pass would simply do nothing and
+    // the upsert-by-hash behaviour would go untested.
     const input = {
       clientId,
       templateId,
       formatIds,
       mode: 'template' as const,
+      rowHashes: ['test-row-hash-1'],
     };
 
     const result1 = await runGeneration(input);
     const result2 = await runGeneration(input);
 
-    // If hash is deterministic, second generation should update existing set
     expect(result1.sets).toBe(1);
     expect(result2.sets).toBe(1);
-  });
+
+    // Both runs must have landed on the same PosterSet row.
+    const sets = await prisma.posterSet.findMany({
+      where: { clientId, sourceRowHash: 'test-row-hash-1' },
+    });
+    expect(sets).toHaveLength(1);
+  }, 120_000); // runs the full generation pipeline twice
 
   it('should handle sheet validation errors', async () => {
     // Test that missing required columns throws error

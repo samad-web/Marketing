@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import multer from 'multer';
 import {
-  requireAuth, requireRole, requireClientAccess, requireWebhookSecret, wrap,
-  authLimiter, generateLimiter, syncLimiter, webhookLimiter,
+  requireAuth, requireRole, requireClientAccess, wrap,
+  authLimiter, generateLimiter, syncLimiter, webhookLimiter, oauthLimiter,
 } from '../middleware/index.js';
-import { createRateLimitMiddleware } from '../middleware/rate-limit.js';
+import { verifyWebhookSignature } from '../middleware/webhookVerify.middleware.js';
+import { env } from '../config/env.js';
 import * as auth from '../controllers/auth.controller.js';
 import * as clients from '../controllers/clients.controller.js';
 import * as gen from '../controllers/generate.controller.js';
@@ -39,21 +40,21 @@ import { aiCopilotController } from '../controllers/ai/ai-copilot.controller.js'
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 }, storage: multer.memoryStorage() });
 export const api = Router();
 
-// Rate limiters
-const oauthRateLimiter = createRateLimitMiddleware({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  keyPrefix: 'rl:oauth',
-});
-
 /* ---- auth ---- */
 api.post('/auth/login', authLimiter, wrap(auth.login));
 api.get('/auth/me', requireAuth, wrap(auth.me));
 
-/* ---- inbound webhooks (external systems; secured by a shared secret) ---- */
-api.post('/webhooks/clients', webhookLimiter, requireWebhookSecret, wrap(webhooks.createClient));
+/* ---- inbound webhooks (external systems; secured by HMAC-SHA256 signature) ---- */
+// Webhook signature verification middleware
+const verifyWebhook = verifyWebhookSignature({ secret: env.webhookSecret });
+
+api.post('/webhooks/clients', webhookLimiter, verifyWebhook, wrap(webhooks.createClient));
 // Landing-page lead onboarding (app.evokz.in): { lead_id, name, email, mobile, plan, created_at }
-api.post('/webhooks/leads', webhookLimiter, requireWebhookSecret, wrap(webhooks.onboardLead));
+api.post('/webhooks/leads', webhookLimiter, verifyWebhook, wrap(webhooks.onboardLead));
+
+/* ---- public image serving (no auth required for img tags) ---- */
+api.get('/files/:posterId', wrap(posters.serveFile));
+api.get('/clients/:id/posters/:posterId/view', wrap(posters.viewPoster));
 
 /* ---- global admin / system ---- */
 api.get('/social-formats', requireAuth, wrap(misc.listFormats));
@@ -77,14 +78,15 @@ api.get('/clients', requireAuth, wrap(clients.list));
 api.post('/clients', requireAuth, requireRole('Admin'), wrap(clients.create));
 
 // OAuth callback is hit by Google (no bearer); validated via state param.
-api.get('/clients/oauth/google/callback', oauthRateLimiter, wrap(clients.oauthCallback));
+// Rate limited to 10 requests per 15 minutes to prevent DoS attacks
+api.get('/clients/oauth/google/callback', oauthLimiter, wrap(clients.oauthCallback));
 
 // everything below scoped to a client the user can access
 const c = Router({ mergeParams: true });
 api.use('/clients/:id', requireAuth, requireClientAccess, c);
 
-c.patch('/', wrap(clients.update));
-c.post('/archive', requireRole('Admin'), wrap(clients.archive));
+c.patch('/', requireAuth, wrap(clients.update));
+c.post('/archive', requireAuth, requireRole('Admin'), wrap(clients.archive));
 c.get('/overview', wrap(clients.overview));
 
 c.post('/test-evolution', wrap(clients.testEvolution));
@@ -121,6 +123,7 @@ c.post('/posters/:posterId/send-now', wrap(posters.sendNow));
 c.get('/poster-sets/:setId', wrap(posters.getSet));
 c.patch('/poster-sets/:setId/schedule', wrap(posters.updateSetSchedule));
 c.post('/poster-sets/:setId/reset', wrap(posters.resetSetSchedule));
+c.post('/poster-sets/:setId/send-now', wrap(posters.sendSetNow));
 c.get('/poster-sets/:setId/download', wrap(posters.downloadSet));
 c.delete('/poster-sets/:setId', wrap(posters.deleteSet));
 

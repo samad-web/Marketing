@@ -389,8 +389,17 @@ describe('QualityValidationService', () => {
         safeZoneAnalysis,
       );
 
+      // Compare against the same image without blur rather than a fixed bar:
+      // visual quality is 40% of the weighted score, so one deduction can't
+      // drag the total below an arbitrary threshold on its own.
+      const sharp = service['calculateOverallScore'](
+        qualityCheck,
+        { ...visualAnalysisWithBlur, estimatedBlurLevel: 0.1 },
+        safeZoneAnalysis,
+      );
+
       expect(result.issues.some((i) => i.includes('blurry'))).toBe(true);
-      expect(result.overallScore).toBeLessThan(70);
+      expect(result.overallScore).toBeLessThan(sharp.overallScore);
     });
 
     it('should warn about limited overlay space', () => {
@@ -439,10 +448,18 @@ describe('QualityValidationService', () => {
         safeZoneAnalysisNoSpace,
       );
 
+      // Overlay space is only 20% of the weighted score, so compare against the
+      // same image with space available rather than a fixed threshold.
+      const withSpace = service['calculateOverallScore'](
+        qualityCheck,
+        visualAnalysis,
+        { ...safeZoneAnalysisNoSpace, overlaySpaceAvailable: true, clearAreasDetected: 4 },
+      );
+
       expect(result.warnings.some((w) => w.includes('Limited clear areas'))).toBe(
         true,
       );
-      expect(result.overallScore).toBeLessThan(70);
+      expect(result.overallScore).toBeLessThan(withSpace.overallScore);
     });
   });
 

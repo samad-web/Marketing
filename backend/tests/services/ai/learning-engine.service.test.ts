@@ -291,22 +291,24 @@ describe('LearningEngineService', () => {
     });
 
     it('should sort by score descending', async () => {
-      await service.recordFeedback({
-        posterId: 'poster_1',
-        clientId: 'client_colorsort',
-        rating: 5,
-        usedColors: ['#0000FF'],
-      });
-
-      await service.recordFeedback({
-        posterId: 'poster_2',
-        clientId: 'client_colorsort',
-        rating: 2,
-        usedColors: ['#00FF00'],
-      });
+      // Each colour needs at least two sightings — getColorPreferences drops
+      // anything seen once as too thin a signal to rank.
+      for (const [i, spec] of [
+        { rating: 5, color: '#0000FF' },
+        { rating: 2, color: '#00FF00' },
+      ].flatMap((s) => [s, s]).entries()) {
+        await service.recordFeedback({
+          posterId: `poster_${i}`,
+          clientId: 'client_colorsort',
+          rating: spec.rating,
+          usedColors: [spec.color],
+        });
+      }
 
       const preferences = await service.getColorPreferences('client_colorsort');
+      expect(preferences).toHaveLength(2);
       expect(preferences[0].color).toBe('#0000FF');
+      expect(preferences[0].score).toBeGreaterThan(preferences[1].score);
     });
   });
 

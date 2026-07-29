@@ -310,6 +310,16 @@ export class OpenAIImageGeneratorService {
   }> {
     const issues: string[] = [];
 
+    // Size sanity checks first: they need no decoding, and a blank or truncated
+    // response is exactly the case where sharp throws — reporting "too small"
+    // beats surfacing an opaque decoder error.
+    if (imageBuffer.length < 5000) {
+      issues.push('Image too small (likely blank or corrupted)');
+    }
+    if (imageBuffer.length > 50 * 1024 * 1024) {
+      issues.push('Image too large (>50MB)');
+    }
+
     try {
       // Get image metadata
       const metadata = await sharp(imageBuffer).metadata();
@@ -326,25 +336,14 @@ export class OpenAIImageGeneratorService {
       if (metadata.format !== 'png') {
         issues.push(`Format is ${metadata.format}, expected png`);
       }
-
-      // Check file size is reasonable (not completely blank/corrupted)
-      if (imageBuffer.length < 5000) {
-        issues.push('Image too small (likely blank or corrupted)');
-      }
-      if (imageBuffer.length > 50 * 1024 * 1024) {
-        issues.push('Image too large (>50MB)');
-      }
-
-      return {
-        valid: issues.length === 0,
-        issues,
-      };
     } catch (err) {
-      return {
-        valid: false,
-        issues: [`Validation error: ${String(err)}`],
-      };
+      issues.push(`Validation error: ${String(err)}`);
     }
+
+    return {
+      valid: issues.length === 0,
+      issues,
+    };
   }
 
   /**

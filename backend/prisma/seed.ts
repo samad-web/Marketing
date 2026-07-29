@@ -52,46 +52,48 @@ async function main() {
   const waFormat = formats.find((f) => f.slug === 'whatsapp-status')!;
   const defaultFormatIds = formats.filter((f) => f.isDefault).map((f) => f.id);
 
-  // admin user
-  await prisma.user.upsert({
-    where: { email: env.admin.email.toLowerCase() },
-    create: {
-      email: env.admin.email.toLowerCase(),
-      name: 'Aakash',
-      passwordHash: hashPassword(env.admin.password),
-      role: 'Admin',
-      clientIds: [],
-    },
-    update: { name: 'Aakash' },
-  });
-
   // clients
   const clientDefs = [
-    { name: 'Nova Retail Co.', slug: 'nova-retail', timezone: 'Asia/Kolkata' },
-    { name: 'Atlas Software', slug: 'atlas', timezone: 'Asia/Kolkata' },
+    { name: 'Nova Retail Co.', slug: 'nova-retail', timezone: 'Asia/Kolkata', phone: '+91 9876543210' },
+    { name: 'Atlas Software', slug: 'atlas', timezone: 'Asia/Kolkata', phone: '+91 9876543211' },
   ];
+
+  const createdClientIds: string[] = [];
 
   for (const def of clientDefs) {
     const client = await prisma.client.upsert({
       where: { slug: def.slug },
-      create: { ...def, waFormatId: waFormat.id, sheetRange: 'A1:H' },
-      update: {},
+      create: { ...def, waFormatId: waFormat.id, sheetRange: 'A1:H', evolutionInstance: 'evokz_marketing', phone: def.phone },
+      update: { evolutionInstance: 'evokz_marketing', phone: def.phone },
     });
+    createdClientIds.push(client.id);
 
     // templates
     for (const t of TEMPLATE_DEFS) {
       const existing = await prisma.posterTemplate.findFirst({ where: { clientId: client.id, name: t.name } });
       if (!existing) {
-        await prisma.posterTemplate.create({
+        const template = await prisma.posterTemplate.create({
           data: {
             clientId: client.id,
             name: t.name,
+          },
+        });
+
+        const version = await prisma.posterTemplateVersion.create({
+          data: {
+            templateId: template.id,
+            versionNumber: 1,
             baseWidth: 1080,
             baseHeight: 1080,
             safeZoneJson: SAFE_ZONE as never,
             layersJson: LAYERS as never,
             defaultFormats: defaultFormatIds,
           },
+        });
+
+        await prisma.posterTemplate.update({
+          where: { id: template.id },
+          data: { currentVersionId: version.id },
         });
       }
     }
@@ -110,6 +112,19 @@ async function main() {
       await prisma.recipient.createMany({ data });
     }
   }
+
+  // admin user (after clients are created)
+  await prisma.user.upsert({
+    where: { email: env.admin.email.toLowerCase() },
+    create: {
+      email: env.admin.email.toLowerCase(),
+      name: 'Aakash',
+      passwordHash: hashPassword(env.admin.password),
+      role: 'Admin',
+      clientIds: createdClientIds,
+    },
+    update: { clientIds: createdClientIds },
+  });
 
   // AI Presets (styles and compositions)
   const presetService = new PresetService();

@@ -11,8 +11,9 @@ import { withTimeout } from '../lib/timeout.js';
 import { env } from '../config/env.js';
 import { createClientWithProvisioning } from '../services/client.service.js';
 
-export async function list(_req: Request, res: Response) {
-  res.json(await clientRepo.list());
+export async function list(req: Request, res: Response) {
+  const result = await clientRepo.listPaginated(100, undefined, 'next');
+  res.json(result.items);
 }
 
 const upsertSchema = z.object({
@@ -63,6 +64,20 @@ export async function sync(req: Request, res: Response) {
   const started = Date.now();
   try {
     const rows = await fetchRows(client);
+
+    // Handle empty sheet (legitimate, not an error)
+    if (rows.length === 0) {
+      const log = await syncLogRepo.create({
+        client: { connect: { id: client.id } },
+        added: 0,
+        updated: 0,
+        skipped: 0,
+        status: 'nochange',
+        durationMs: Date.now() - started,
+      });
+      return res.json({ added: 0, skipped: 0, log, message: 'Sheet is empty. Add data rows to the sheet.' });
+    }
+
     const existing = await posterSetRepo.existingHashes(client.id);
     const { fresh, skipped } = diffRows(rows, existing);
     const log = await syncLogRepo.create({
@@ -75,13 +90,42 @@ export async function sync(req: Request, res: Response) {
     });
     res.json({ added: fresh.length, skipped, log });
   } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
     await syncLogRepo.create({
       client: { connect: { id: client.id } },
       status: 'error',
       durationMs: Date.now() - started,
-      error: String(err),
+      error: errorMessage,
     });
-    throw badRequest(`Sync failed: ${String(err)}`);
+
+    // Distinguish error types for better frontend handling
+    const status = (err as any)?.status || (err as any)?.code;
+    if (status === 401 || errorMessage.includes('UNAUTHENTICATED')) {
+      return res.status(401).json({
+        error: 'Authentication failed',
+        message: 'Your Google Sheet authentication expired. Please reconnect Google Sheets.',
+        action: 'reconnect_google_sheets',
+      });
+    }
+
+    if (status === 403 || errorMessage.includes('PERMISSION_DENIED')) {
+      return res.status(403).json({
+        error: 'Permission denied',
+        message: 'You don\'t have permission to access this Google Sheet.',
+        action: 'check_sheet_permissions',
+      });
+    }
+
+    if (status === 404 || errorMessage.includes('not found')) {
+      return res.status(404).json({
+        error: 'Sheet not found',
+        message: 'The Google Sheet ID is invalid or the sheet has been deleted.',
+        action: 'verify_sheet_id',
+      });
+    }
+
+    // Generic error
+    throw badRequest(`Sync failed: ${errorMessage}`);
   }
 }
 
@@ -92,8 +136,48 @@ export async function syncLogs(req: Request, res: Response) {
 export async function testSheet(req: Request, res: Response) {
   const client = await clientRepo.byId(req.params.id);
   if (!client) throw notFound('Client not found');
-  const rows = await fetchRows(client);
-  res.json({ ok: true, rows: rows.length });
+
+  try {
+    const rows = await fetchRows(client);
+
+    // Success: sheet was fetched (even if empty)
+    res.json({
+      ok: true,
+      rows: rows.length,
+      message: rows.length === 0 ? 'Sheet is empty. Add data rows to the sheet.' : `Sheet loaded with ${rows.length} rows.`,
+    });
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
+
+    // Distinguish error types for better frontend handling
+    const status = (err as any)?.status || (err as any)?.code;
+    if (status === 401 || errorMessage.includes('UNAUTHENTICATED')) {
+      return res.status(401).json({
+        error: 'Authentication failed',
+        message: 'Your Google Sheet authentication expired. Please reconnect Google Sheets.',
+        action: 'reconnect_google_sheets',
+      });
+    }
+
+    if (status === 403 || errorMessage.includes('PERMISSION_DENIED')) {
+      return res.status(403).json({
+        error: 'Permission denied',
+        message: 'You don\'t have permission to access this Google Sheet.',
+        action: 'check_sheet_permissions',
+      });
+    }
+
+    if (status === 404 || errorMessage.includes('not found')) {
+      return res.status(404).json({
+        error: 'Sheet not found',
+        message: 'The Google Sheet ID is invalid or the sheet has been deleted.',
+        action: 'verify_sheet_id',
+      });
+    }
+
+    // Generic error
+    throw badRequest(`Sheet test failed: ${errorMessage}`);
+  }
 }
 
 export async function testDrive(req: Request, res: Response) {

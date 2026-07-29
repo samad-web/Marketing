@@ -84,7 +84,7 @@ export async function createClientWithProvisioning(input: CreateClientInput): Pr
     throw err;
   }
 
-  const updates: { driveFolderId?: string; sheetId?: string; sheetRange?: string } = {};
+  const updates: { driveFolderId?: string; sheetId?: string; sheetRange?: string; evolutionInstance?: string } = {};
 
   // 1. Drive subfolder under DRIVE_ROOT_FOLDER_ID (needs Editor on the parent).
   if (!client.driveFolderId && env.google.driveRootFolderId) {
@@ -104,6 +104,11 @@ export async function createClientWithProvisioning(input: CreateClientInput): Pr
     } catch (err) {
       logger.warn('Could not auto-create client sheet tab', { clientId: client.id, err: String(err) });
     }
+  }
+
+  // 3. Set default Evolution instance.
+  if (!client.evolutionInstance && env.evolution.instance) {
+    updates.evolutionInstance = env.evolution.instance;
   }
 
   return Object.keys(updates).length ? clientRepo.update(client.id, updates) : client;

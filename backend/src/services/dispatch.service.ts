@@ -139,18 +139,25 @@ function pickWaPoster(posters: { id: string; formatId: string }[], waFormatId?: 
  * Idempotent: skips if already sent in this occurrence.
  */
 export async function dispatchSet(posterSetId: string, occurrenceTs: number): Promise<void> {
+  logger.info('[DISPATCH] dispatchSet started', { posterSetId });
   const set = await posterSetRepo.byIdWithClient(posterSetId);
   if (!set) throw new Error(`PosterSet ${posterSetId} not found`);
+
+  logger.info('[DISPATCH] PosterSet loaded', { posterSetId, posterCount: set.posters?.length ?? 0, clientId: set.client.id });
+
   const client = set.client;
   const cfg = resolveConfig(client);
 
   const wa = pickWaPoster(set.posters, client.waFormatId);
+  logger.info('[DISPATCH] WhatsApp poster selected', { posterSetId, posterId: wa?.id, waFormatId: client.waFormatId, posterCount: set.posters.length });
+
   if (!wa) {
     logger.warn('No poster to dispatch', { posterSetId });
     await posterSetRepo.updateStatus(set.id, 'skipped');
     return;
   }
   const poster = await posterRepo.byId(wa.id);
+  logger.info('[DISPATCH] Poster loaded from DB', { posterSetId, posterId: poster?.id, found: !!poster });
   if (!poster) return;
 
   // Idempotency check: poster + client + occurrence
@@ -170,11 +177,54 @@ export async function dispatchSet(posterSetId: string, occurrenceTs: number): Pr
     return;
   }
 
-  // ensure we have the image bytes (cache, else re-download from Drive)
+  // Determine backup location and fetch image bytes accordingly
+  // CRITICAL: Only fetch from Drive if backupLocation === 'drive'
+  // This prevents 404 errors when Drive upload failed but driveFileId was recorded
+  logger.info('[DISPATCH] Checking backup location', {
+    posterSetId,
+    posterId: poster.id,
+    backupLocation: poster.backupLocation,
+    backupReason: poster.backupReason,
+    hasDriveFileId: !!poster.driveFileId,
+  });
+
   let cached = await cache.get(client.id, poster.id);
-  if (!cached && poster.driveFileId) {
-    cached = await drive.downloadFile(client, poster.driveFileId);
-    await cache.put(client.id, poster.id, cached);
+
+  // Only attempt Drive download if:
+  // 1. Cache is empty
+  // 2. backupLocation explicitly says 'drive' (not 'cache_only' or 'failed')
+  // 3. driveFileId is present
+  if (!cached && poster.backupLocation === 'drive' && poster.driveFileId) {
+    logger.info('[DISPATCH] Attempting to fetch poster from Drive', {
+      posterSetId,
+      posterId: poster.id,
+      driveFileId: poster.driveFileId,
+    });
+    try {
+      cached = await drive.downloadFile(client, poster.driveFileId);
+      await cache.put(client.id, poster.id, cached);
+      logger.info('[DISPATCH] Successfully fetched and cached poster from Drive', {
+        posterSetId,
+        posterId: poster.id,
+      });
+    } catch (driveErr) {
+      logger.error('[DISPATCH] Failed to fetch poster from Drive (will use cache fallback)', {
+        posterSetId,
+        posterId: poster.id,
+        driveFileId: poster.driveFileId,
+        error: driveErr instanceof Error ? driveErr.message : String(driveErr),
+        backupLocation: poster.backupLocation,
+      });
+      // Don't throw - cache may still be available or we'll handle gracefully below
+    }
+  } else if (!cached && poster.backupLocation !== 'drive') {
+    logger.warn('[DISPATCH] Poster backup is not on Drive, cannot fetch', {
+      posterSetId,
+      posterId: poster.id,
+      backupLocation: poster.backupLocation,
+      backupReason: poster.backupReason,
+      cacheAvailable: false,
+    });
   }
   // Send as a DOCUMENT so WhatsApp delivers the poster at its exact dimensions
   // (inline images get center-cropped in the chat preview for tall/wide ratios).
@@ -185,6 +235,7 @@ export async function dispatchSet(posterSetId: string, occurrenceTs: number): Pr
   let mediatype: 'image' | 'document' = 'image';
   let mimetype: string | undefined;
   let mediaUrl: string;
+
   if (cached) {
     let bytes = cached;
     try {
@@ -197,6 +248,12 @@ export async function dispatchSet(posterSetId: string, occurrenceTs: number): Pr
     }
     mediaUrl = bytes.toString('base64');
   } else {
+    // Fallback: use public cache URL (may fail if cache is also down)
+    logger.warn('[DISPATCH] No cached poster found, using public cache URL', {
+      posterSetId,
+      posterId: poster.id,
+      backupLocation: poster.backupLocation,
+    });
     mediaUrl = cache.publicCacheUrl(poster.id);
   }
 

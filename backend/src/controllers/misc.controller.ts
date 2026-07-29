@@ -17,7 +17,8 @@ const EMPTY_COUNTS = { waiting: 0, active: 0, completed: 0, failed: 0, delayed: 
 
 /* ---------- recipients ---------- */
 export async function listRecipients(req: Request, res: Response) {
-  res.json(await recipientRepo.listByClient(req.params.id));
+  const result = await recipientRepo.listByClientPaginated(req.params.id, 100, undefined, 'next');
+  res.json(result.items);
 }
 
 const recipientSchema = z.object({
@@ -79,7 +80,8 @@ export async function deleteRecipient(req: Request, res: Response) {
 
 /* ---------- templates ---------- */
 export async function listTemplates(req: Request, res: Response) {
-  res.json(await templateRepo.listByClient(req.params.id));
+  const result = await templateRepo.listByClientPaginated(req.params.id, 100, undefined, 'next');
+  res.json(result.items);
 }
 
 const templateSchema = z.object({
@@ -216,8 +218,13 @@ export async function listLogs(req: Request, res: Response) {
 }
 
 /* ---------- social formats (admin) ---------- */
-export async function listFormats(_req: Request, res: Response) {
-  res.json(await formatRepo.list());
+export async function listFormats(req: Request, res: Response) {
+  // Returns a bare array, like every other list endpoint the UI consumes
+  // (api.formats() is typed Promise<SocialFormatDTO[]>). Wrapping it in
+  // { items, pagination } made AI Studio blow up on `formats.map`.
+  const activeOnly = req.query.activeOnly === 'true';
+  const result = await formatRepo.listPaginated(500, undefined, activeOnly, 'next');
+  res.json(result.items);
 }
 
 const formatSchema = z.object({
@@ -243,9 +250,10 @@ export async function updateFormat(req: Request, res: Response) {
 }
 
 /* ---------- users (admin) ---------- */
-export async function listUsers(_req: Request, res: Response) {
-  const users = await userRepo.list();
-  res.json(users.map(({ passwordHash, ...u }) => u));
+export async function listUsers(req: Request, res: Response) {
+  const result = await userRepo.listPaginated(100, undefined, 'next');
+  const items = result.items.map(({ passwordHash, ...u }) => u);
+  res.json(items);
 }
 
 /* ---------- health + stats ---------- */

@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { autoFitFontSize, safeRect } from './layout.service.js';
+import { createMeasureFunction } from './text.service.js';
 import type { SafeZone } from '@poster/shared';
 
 /**
@@ -34,7 +35,7 @@ export interface RenderOptions {
   safeZone: SafeZone;
 }
 
-const DEFAULT_SAFE: SafeZone = { top: 7, right: 7, bottom: 7, left: 7 };
+const DEFAULT_SAFE: SafeZone = { top: 0, right: 0, bottom: 0, left: 0 };
 const DISPLAY = 'Bricolage Grotesque, Hanken Grotesk, sans-serif';
 const UI = 'Hanken Grotesk, system-ui, sans-serif';
 const MONO = 'Space Mono, monospace';
@@ -101,10 +102,10 @@ export async function renderPoster(row: PosterRowData, opts: RenderOptions): Pro
   // type scale keyed off the shorter axis so wide banners stay legible
   const orient = w / h > 1.25 ? 'land' : w / h < 0.85 ? 'port' : 'sq';
   const usableW = rect.w * (orient === 'land' ? 0.74 : 1);
-  // heuristic glyph width for auto-fit (display face ≈ 0.56em average)
-  const measure = (s: string, size: number) => s.length * size * 0.56;
+  // Dynamic text measurement using font-specific metrics (replaces 0.56em heuristic)
+  const displayMeasure = createMeasureFunction(DISPLAY, 800);  // headline: Bricolage Grotesque, weight 800
   const headBase = ref * (orient === 'land' ? 0.135 : style === 'mono' ? 0.105 : 0.122);
-  const headSize = autoFitFontSize(row.headline, usableW, headBase, measure, ref * 0.05);
+  const headSize = autoFitFontSize(row.headline, usableW, headBase, displayMeasure, ref * 0.05);
 
   const t = {
     logo: Math.max(8, ref * 0.034),
@@ -131,11 +132,14 @@ export async function renderPoster(row: PosterRowData, opts: RenderOptions): Pro
   // CTA pill
   const ctaText = style === 'mono' ? `${row.cta} →` : row.cta;
   const ctaPadX = ref * 0.055;
-  const ctaW = measure(ctaText, t.cta) * 0.9 + ctaPadX * 2;
+  const monoMeasure = createMeasureFunction(MONO, 700);  // CTA in mono: weight 700
+  const displayCtaMeasure = createMeasureFunction(DISPLAY, 800);  // CTA in display: weight 800
+  const ctaMeasureFn = style === 'mono' ? monoMeasure : displayCtaMeasure;
+  const ctaW = ctaMeasureFn(ctaText, t.cta) * 0.9 + ctaPadX * 2;
   const ctaH = t.cta + ref * 0.056;
   const ctaPill = style === 'mono'
     ? `<text x="${x}" y="${(ctaY + t.cta).toFixed(1)}" font-family="${MONO}" font-weight="700" font-size="${t.cta.toFixed(1)}" fill="${c1}">${esc(ctaText)}</text>
-       <rect x="${x}" y="${(ctaY + t.cta * 1.3).toFixed(1)}" width="${measure(ctaText, t.cta) * 0.9}" height="${Math.max(1, ref * 0.006)}" fill="${c1}"/>`
+       <rect x="${x}" y="${(ctaY + t.cta * 1.3).toFixed(1)}" width="${monoMeasure(ctaText, t.cta) * 0.9}" height="${Math.max(1, ref * 0.006)}" fill="${c1}"/>`
     : `<rect x="${x}" y="${ctaY.toFixed(1)}" rx="${(ctaH / 2).toFixed(1)}" width="${ctaW.toFixed(1)}" height="${ctaH.toFixed(1)}" fill="${style === 'split' ? c2 : '#ffffff'}"/>
        <text x="${(x + ctaPadX).toFixed(1)}" y="${(ctaY + ctaH * 0.66).toFixed(1)}" font-family="${DISPLAY}" font-weight="800" font-size="${t.cta.toFixed(1)}" fill="${style === 'split' ? '#ffffff' : c2}">${esc(row.cta)}</text>`;
 

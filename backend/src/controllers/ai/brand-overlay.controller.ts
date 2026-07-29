@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { BrandOverlayService, BrandElementsSchema } from '../../services/ai/brand-overlay.service.js';
+import { measureText } from '../../services/text.service.js';
 
 const brandOverlay = new BrandOverlayService();
 
@@ -164,7 +165,9 @@ export const brandOverlayController = {
       // Simulate text placements
       const placements = textElements.map((text: any, index: number) => {
         const fontSize = text.fontSize || 48;
-        const estimatedTextWidth = Math.min(text.maxWidth || 400, text.content.length * fontSize * 0.6);
+        const fontFamily = text.fontFamily || 'Arial';
+        // Measure text using actual font metrics (replaces old 0.6 heuristic)
+        const estimatedTextWidth = Math.min(text.maxWidth || 400, measureText(text.content, fontSize, fontFamily, 400));
         const textHeight = fontSize + (text.padding || 15) * 2;
 
         let x = safeLeft;

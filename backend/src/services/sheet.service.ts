@@ -253,9 +253,13 @@ function parseVariables(raw: string): Record<string, unknown> {
 
 /** Pull and normalise rows from the client's configured sheet + range.
  *  Uses retry wrapper and circuit breaker for resilience.
+ *  Throws error on fetch failure to allow proper error handling in callers.
  */
 export async function fetchRows(client: Client): Promise<SheetRow[]> {
-  if (!client.sheetId) return [];
+  if (!client.sheetId) {
+    throw new Error('Client has no sheet configured. Set sheetId first.');
+  }
+
   const auth = authForClient(client);
   const sheets = google.sheets({ version: 'v4', auth: auth as never });
 
@@ -271,7 +275,10 @@ export async function fetchRows(client: Client): Promise<SheetRow[]> {
     );
 
     const values = res.data.values ?? [];
-    if (values.length < 2) return [];
+    if (values.length < 2) {
+      // Sheet exists but has no data rows
+      return [];
+    }
 
     const header = values[0].map((h) => String(h).trim().toLowerCase());
     const rows: SheetRow[] = [];
@@ -304,8 +311,20 @@ export async function fetchRows(client: Client): Promise<SheetRow[]> {
     }
     return rows;
   } catch (err) {
-    logger.error('Failed to fetch rows from sheet', { clientId: client.id, error: String(err) });
-    return [];
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    logger.error('Failed to fetch rows from sheet', {
+      clientId: client.id,
+      sheetId: client.sheetId,
+      error: errorMessage,
+      code: (err as any)?.code,
+      status: (err as any)?.status,
+    });
+
+    // Propagate the error instead of silently returning empty array
+    throw new Error(
+      `Could not fetch sheet "${client.sheetId}": ${errorMessage}. ` +
+      'Check that sheet ID is correct and you have access to it.'
+    );
   }
 }
 

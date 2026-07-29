@@ -232,11 +232,11 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
             </div>
           ) : result ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 16 }}>
                 {result.posters.map((p) => (
                   <div key={p.id} className="rise" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ display: 'grid', placeItems: 'center', minHeight: 120, padding: 4, borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
-                      <img src={cacheUrl(p.id)} alt={p.fileName} style={{ maxWidth: '100%', maxHeight: 300, borderRadius: 6 }} />
+                    <div style={{ display: 'grid', placeItems: 'center', minHeight: 240, padding: 8, borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+                      <img src={`/api/clients/${clientId}/posters/${p.id}/view`} alt={p.fileName} style={{ maxWidth: '100%', maxHeight: 500, borderRadius: 6, objectFit: 'contain' }} />
                     </div>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
                       <span style={{ fontSize: 12.5, fontWeight: 600 }}>{p.formatId && fmtById[p.formatId]?.name || 'Poster'}</span>
@@ -248,7 +248,7 @@ function AiStudioInner({ clientId, formats, aiReady, model, toast, navigate }: {
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <button className="btn btn-ghost" onClick={() => { setResult(null); setPrompt(''); }}><Icon name="refresh" size={15} />New poster</button>
                 <button className="btn btn-ghost" onClick={() => navigate('/schedule')}><Icon name="calendar" size={15} />Schedule</button>
-                <button className="btn btn-primary" disabled={!result.posters[0]} onClick={async () => { await api.sendNow(clientId, result.posters[0].id); toast('Queued for dispatch'); }}><Icon name="send" size={15} />Send now</button>
+                <button className="btn btn-primary" disabled={!result.id} onClick={async () => { await api.sendNow(clientId, result.id); toast('Queued for dispatch'); }}><Icon name="send" size={15} />Send now</button>
               </div>
             </div>
           ) : (

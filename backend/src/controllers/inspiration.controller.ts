@@ -15,9 +15,9 @@ function categoryDTO(c: { id: string; name: string; slug: string; description: s
   };
 }
 
-export async function listCategories(_req: Request, res: Response) {
-  const cats = await inspirationCategoryRepo.list();
-  res.json(cats.map(categoryDTO));
+export async function listCategories(req: Request, res: Response) {
+  const result = await inspirationCategoryRepo.listPaginated(100, undefined, 'next');
+  res.json(result.items.map(categoryDTO));
 }
 
 export async function getCategory(req: Request, res: Response) {

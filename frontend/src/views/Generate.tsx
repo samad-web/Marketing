@@ -10,7 +10,7 @@ import { Page, Card } from '../components/ui';
 import { PageHeader } from '../components/Navigation';
 import { useApp } from '../lib/appContext';
 import { useAsync, extractError } from '../lib/useAsync';
-import { api, subscribeProgress, type PreviewItem, type Frequency, type SocialFormatDTO, type TemplateDTO, type InspirationCategoryDTO, type PosterSetDTO, type GenerateProgressEvent } from '../lib/api';
+import { api, subscribeProgress, cacheUrl, type PreviewItem, type Frequency, type SocialFormatDTO, type TemplateDTO, type InspirationCategoryDTO, type PosterSetDTO, type GenerateProgressEvent } from '../lib/api';
 
 type GenerationType = 'template' | 'ai';
 type Mode = 'config' | 'generating' | 'done';
@@ -484,12 +484,25 @@ function GenerateAIInner({ clientId, categories, formats, client, toast, navigat
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
         {result && (
-          <Card title="Generated" sub="Success!">
-            <div style={{ fontSize: 13, color: 'var(--ink-2)', marginBottom: 12 }}>
-              Created poster set with {result.posters?.length ?? 1} image(s)
-            </div>
-            <button className="btn btn-primary" onClick={() => navigate('/posters')}><Icon name="arrowRight" size={15} />View in Posters</button>
-          </Card>
+          <>
+            <Card title="Generated Posters" sub={`${result.posters?.length ?? 1} image(s)`}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 }}>
+                {result.posters?.map((poster) => (
+                  <div key={poster.id} className="rise" style={{ display: 'flex', flexDirection: 'column', gap: 8, overflow: 'hidden', borderRadius: 12, border: '1px solid var(--line)' }}>
+                    <div style={{ background: 'var(--paper-2)', width: '100%', height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                      <img src={cacheUrl(poster.id)} alt={poster.fileName} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} onError={(e) => { (e.currentTarget.style.opacity = '0.15'); }} />
+                    </div>
+                    <div style={{ padding: '0 10px 10px', fontSize: 12, color: 'var(--ink-2)', wordBreak: 'break-word' }}>
+                      {poster.fileName}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+            <Card>
+              <button className="btn btn-primary" style={{ width: '100%' }} onClick={() => navigate('/posters')}><Icon name="arrowRight" size={15} />View all in Posters</button>
+            </Card>
+          </>
         )}
       </div>
     </div>

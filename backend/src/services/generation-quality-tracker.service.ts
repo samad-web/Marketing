@@ -68,6 +68,20 @@ export class GenerationQualityTracker {
         },
       });
 
+      // Link the score back to the originating context. Analytics and the
+      // learning engine read GenerationContext.qualityScore, so recording it
+      // only on AIGenerationHistory would leave those blind — including for
+      // low-quality runs, which never reach the learning branch below.
+      if (metadata?.contextId) {
+        await prisma.generationContext.update({
+          where: { id: metadata.contextId },
+          data: {
+            qualityScore: metrics.overallScore,
+            ...(metadata.userFeedback && { userFeedback: metadata.userFeedback }),
+          },
+        });
+      }
+
       logger.info('Quality metrics recorded', {
         clientId,
         posterSetId,

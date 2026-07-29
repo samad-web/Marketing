@@ -177,8 +177,8 @@ describe('StyleEngineService', () => {
       const style = (await service.getStyle('modern'))!;
       const result = service.applyStyleToPrompt('Test prompt', style);
 
-      expect(result.originalPrompt).toBeDefined();
-      expect(result.optimizedPrompt).toBeDefined();
+      expect(result.basePrompt).toBeDefined();
+      expect(result.enhancedPrompt).toBeDefined();
       expect(result.appliedStyle).toBeDefined();
       expect(result.styleMetadata).toBeDefined();
       expect(result.styleMetadata.styleId).toBe('modern');

@@ -1,7 +1,8 @@
 import { Worker } from 'bullmq';
-import { conn, QUEUE_NAMES, type GenerateJobData, type DispatchJobData } from '../lib/queue.js';
+import { conn, QUEUE_NAMES, type GenerateJobData, type DispatchJobData, type CachePruneJobData } from '../lib/queue.js';
 import { runGeneration, retryFailedFormats } from '../services/generate.service.js';
 import { dispatchSet, dispatchAssetSchedule } from '../services/dispatch.service.js';
+import * as cache from '../services/cache.service.js';
 import { progressBus } from '../lib/events.js';
 import { logger } from '../lib/logger.js';
 import type { Frequency } from '@poster/shared';
@@ -78,7 +79,20 @@ const dispatchWorker = new Worker<DispatchJobData>(
   { connection: conn, concurrency: 4 },
 );
 
-for (const w of [generateWorker, dispatchWorker, retryFormatsWorker]) {
+const cachePruneWorker = new Worker<CachePruneJobData>(
+  QUEUE_NAMES.cachePrune,
+  async (job) => {
+    logger.info('cache prune job start', { id: job.id, reason: job.data.reason });
+    const removed = await cache.pruneWithProgress(async (stats) => {
+      logger.debug('cache prune progress', { ...stats, jobId: job.id });
+    });
+    logger.info('cache prune job completed', { id: job.id, removed });
+    return { removed };
+  },
+  { connection: conn, concurrency: 1 },
+);
+
+for (const w of [generateWorker, dispatchWorker, retryFormatsWorker, cachePruneWorker]) {
   w.on('failed', (job, err) => logger.error('job failed', { id: job?.id, err: String(err) }));
   w.on('completed', (job) => logger.info('job completed', { id: job.id }));
 }
@@ -88,7 +102,12 @@ export async function startWorkers() {
 }
 
 export async function stopWorkers() {
-  await Promise.allSettled([generateWorker.close(), dispatchWorker.close(), retryFormatsWorker.close()]);
+  await Promise.allSettled([
+    generateWorker.close(),
+    dispatchWorker.close(),
+    retryFormatsWorker.close(),
+    cachePruneWorker.close(),
+  ]);
 }
 
 // allow running standalone: `tsx src/workers/index.ts`

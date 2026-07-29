@@ -1,4 +1,6 @@
 import type { Client, SocialFormat } from '@prisma/client';
+import { prisma } from '../lib/prisma.js';
+import type { PrismaClient } from '@prisma/client';
 import { logger } from '../lib/logger.js';
 import { progressBus } from '../lib/events.js';
 import { renderPoster, type PosterRowData, type TemplateStyle } from './image.service.js';
@@ -10,13 +12,14 @@ import * as cache from './cache.service.js';
 import { posterFileName } from './layout.service.js';
 import { env } from '../config/env.js';
 import { rowHash } from '../lib/crypto.js';
-import { validateSheetStructure } from '../lib/sheet-validator.js';
+import { validateSheetStructure, formatValidationError } from '../lib/sheet-validator.js';
 import { clientRepo, posterSetRepo, posterRepo, templateRepo, formatRepo, inspirationCategoryRepo } from '../repositories/index.js';
 import { loadRefImages } from './inspiration.service.js';
 import { checkCredits, recordUsage, recordFailedUsage } from './ai-credit.service.js';
 import { isCancelled, clearCancellation } from '../lib/cancellation.js';
 import { createSession, checkpointRow, completeSession, failSession, cancelSession } from './generation-session.service.js';
 import { logAuditEvent } from './audit.service.js';
+import { classifyDriveError, shouldRetryBackup } from '../lib/error-classifier.js';
 import type { SafeZone, Frequency } from '@poster/shared';
 
 export interface GenerateInput {
@@ -191,14 +194,10 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
     throw new Error('Sheet has no data rows. Add content starting from row 2.');
   }
 
-  // Validate sheet structure
+  // Validate sheet structure with detailed error messages
   const validation = validateSheetStructure(header);
   if (!validation.valid) {
-    const missing = validation.missingRequired.join(', ');
-    throw new Error(
-      `Sheet is missing required columns: ${missing}. ` +
-      `Required columns are: ${validation.missingRequired.join(', ')}`
-    );
+    throw new Error(formatValidationError(validation));
   }
 
   if (validation.warnings.length > 0) {
@@ -290,8 +289,25 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
       frequency: (input.frequency ?? sched.frequency) as never,
       status: 'pending' as const,
     };
-    // Atomic upsert by (clientId, sourceRowHash) — prevents race condition on concurrent calls
-    // This operation is transactional at the DB level (Prisma upsert is atomic)
+
+    /**
+     * Issue #6 FIX: Atomic UPSERT by (clientId, sourceRowHash)
+     *
+     * This prevents race condition when two workers process the same row:
+     * - Both workers check if PosterSet exists → both see "not found"
+     * - Both workers try to create → "Unique constraint failed"
+     *
+     * Solution: Use Prisma upsert() backed by unique constraint.
+     * The database handles race condition atomically:
+     * - First INSERT succeeds, creates row
+     * - Second INSERT hits constraint → converted to UPDATE
+     * - Both workers get same PosterSet, both succeed
+     *
+     * Key: This is atomic at DB level, not application level.
+     * No check-then-act pattern, no application race window.
+     *
+     * See: posterSetRepo.upsertByRowHash() for full documentation
+     */
     const set = await posterSetRepo.upsertByRowHash(client.id, row.hash, {
       client: { connect: { id: client.id } },
       template: { connect: { id: template.id } },
@@ -310,66 +326,160 @@ export async function runGeneration(input: GenerateInput): Promise<{ posters: nu
       success: boolean;
       error?: string;
     }
-    const renderResults: RenderResult[] = [];
 
+    /**
+     * Phase 1 — render each format and push it to Drive. Slow (image work plus
+     * a Google round trip per format) and deliberately OUTSIDE any database
+     * transaction: Prisma's interactive transactions expire after 5s by
+     * default, so doing this inside one meant every real generation blew the
+     * budget and rolled back all its posters.
+     */
+    interface PreparedFormat {
+      fmt: SocialFormat;
+      fileName: string;
+      buffer?: Buffer;
+      upload?: UploadOutcome;
+      error?: string;
+    }
+
+    const prepared: PreparedFormat[] = [];
     for (const fmt of formats) {
       const fileName = posterFileName(data.slug, dateStr ?? 'undated', fmt.slug);
       try {
         const buffer = aiPrompt
           ? await ai.generatePoster(aiPrompt, fmt.width, fmt.height)
           : await renderPoster(data, { width: fmt.width, height: fmt.height, style, safeZone: safe });
-        await storeBuffer(client, fmt, set.id, fileName, buffer, data.slug);
-        renderResults.push({ formatId: fmt.id, success: true });
+
+        const upload = await uploadBuffer(client, fileName, buffer, data.slug);
+        prepared.push({ fmt, fileName, buffer, upload });
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : String(err);
         logger.warn('Format render failed', {
           formatId: fmt.id,
           fileName,
           error: errorMessage,
+          setId: set.id,
         });
-        renderResults.push({
-          formatId: fmt.id,
-          success: false,
-          error: errorMessage,
-        });
+        prepared.push({ fmt, fileName, error: errorMessage });
       }
       done += 1;
       progressBus.publish(client.id, { type: 'poster', fileName, setSlug: data.slug, formatSlug: fmt.slug });
       progressBus.publish(client.id, { type: 'progress', done, total, sets: targetRows.length, setsDone });
     }
 
-    // Aggregate results and determine status
-    const successCount = renderResults.filter(r => r.success).length;
-    const failedResults = renderResults.filter(r => !r.success);
+    /**
+     * Phase 2 — write everything to the database in one short transaction.
+     * Issue #4's all-or-nothing guarantee is preserved: either every poster row
+     * for this set lands together with the set's final status, or none does.
+     */
+    try {
+      const renderResults = await prisma.$transaction(async (tx) => {
+        const txRenderResults: RenderResult[] = [];
 
-    let newStatus: 'pending' | 'partial' | 'failed';
-    if (successCount === renderResults.length) {
-      newStatus = 'pending';
-    } else if (successCount > 0) {
-      newStatus = 'partial';
-    } else {
-      newStatus = 'failed';
-    }
-
-    // Store errors if any
-    if (failedResults.length > 0) {
-      const errors = failedResults.map(r => ({
-        formatId: r.formatId,
-        error: r.error || 'Unknown error',
-      }));
-      await posterSetRepo.update(set.id, {
-        renderErrors: JSON.stringify(errors),
-      });
-      totalFailed += failedResults.length;
-      failedResults.forEach(r => {
-        if (!allFailedFormats.includes(r.formatId)) {
-          allFailedFormats.push(r.formatId);
+        for (const item of prepared) {
+          if (item.error || !item.buffer || !item.upload) {
+            txRenderResults.push({ formatId: item.fmt.id, success: false, error: item.error });
+            continue;
+          }
+          try {
+            await storeBuffer(client, item.fmt, set.id, item.fileName, item.buffer, item.upload, tx);
+            txRenderResults.push({ formatId: item.fmt.id, success: true });
+            logger.info('Format rendered successfully', {
+              formatId: item.fmt.id,
+              fileName: item.fileName,
+              setId: set.id,
+            });
+          } catch (err) {
+            const errorMessage = err instanceof Error ? err.message : String(err);
+            logger.warn('Format persist failed', {
+              formatId: item.fmt.id,
+              fileName: item.fileName,
+              error: errorMessage,
+              setId: set.id,
+            });
+            txRenderResults.push({ formatId: item.fmt.id, success: false, error: errorMessage });
+            // Do NOT throw here — allow partial completion, but mark status appropriately below
+          }
         }
-      });
-    }
 
-    await posterSetRepo.updateStatus(set.id, newStatus);
-    setsDone += 1;
+        // Aggregate results and determine status
+        const successCount = txRenderResults.filter(r => r.success).length;
+        const failedResults = txRenderResults.filter(r => !r.success);
+
+        let newStatus: 'pending' | 'partial' | 'failed';
+        if (successCount === txRenderResults.length) {
+          // All formats succeeded
+          newStatus = 'pending';
+          logger.info('All formats rendered successfully', { setId: set.id, formatCount: formats.length });
+        } else if (successCount > 0) {
+          // Some formats succeeded, some failed
+          newStatus = 'partial';
+          logger.warn('Partial format rendering success', {
+            setId: set.id,
+            successful: successCount,
+            failed: failedResults.length,
+            total: txRenderResults.length,
+          });
+        } else {
+          // All formats failed
+          newStatus = 'failed';
+          logger.error('All formats failed to render', { setId: set.id, formatCount: formats.length });
+        }
+
+        // Store errors if any (within transaction)
+        if (failedResults.length > 0) {
+          const errors = failedResults.map(r => ({
+            formatId: r.formatId,
+            error: r.error || 'Unknown error',
+          }));
+          await tx.posterSet.update({
+            where: { id: set.id },
+            data: { renderErrors: JSON.stringify(errors) },
+          });
+          totalFailed += failedResults.length;
+          failedResults.forEach(r => {
+            if (!allFailedFormats.includes(r.formatId)) {
+              allFailedFormats.push(r.formatId);
+            }
+          });
+        }
+
+        // Update status atomically (within transaction)
+        await tx.posterSet.update({
+          where: { id: set.id },
+          data: { status: newStatus },
+        });
+        setsDone += 1;
+
+        logger.info('Format set generation completed', {
+          setId: set.id,
+          status: newStatus,
+          successCount,
+          failureCount: failedResults.length,
+        });
+
+        return txRenderResults;
+      });
+    } catch (rowError) {
+      // If an unexpected error occurs during the entire set's rendering or transaction
+      logger.error('Unexpected error during set rendering, marking as failed', {
+        setId: set.id,
+        error: rowError instanceof Error ? rowError.message : String(rowError),
+      });
+      await posterSetRepo.updateStatus(set.id, 'failed').catch((updateErr) => {
+        logger.error('Failed to mark set as failed', { setId: set.id, error: String(updateErr) });
+      });
+      await posterSetRepo.update(set.id, {
+        renderErrors: JSON.stringify([{
+          error: rowError instanceof Error ? rowError.message : 'Unexpected error during rendering',
+        }]),
+      }).catch((updateErr) => {
+        logger.error('Failed to store render error', { setId: set.id, error: String(updateErr) });
+      });
+      setsDone += 1;
+      done += formats.length;
+      totalFailed += formats.length;
+    }
 
     // Checkpoint progress after each row (for resumable generation)
     if (sessionId) {
@@ -503,7 +613,12 @@ export async function runAiGeneration(input: AiGenerateInput): Promise<{ setId: 
   const sourceRowHash = `ai:${rowHash({ prompt })}`;
   const dateStr = input.scheduledFor ? input.scheduledFor.toISOString().slice(0, 10) : 'undated';
 
-  const set = await posterSetRepo.create({
+  /**
+   * Issue #6 FIX: Atomic UPSERT by (clientId, sourceRowHash)
+   * Same atomic pattern as sheet generation, ensures idempotency.
+   * Multiple calls with same prompt safely reuse or update the set.
+   */
+  const set = await posterSetRepo.upsertByRowHash(client.id, sourceRowHash, {
     client: { connect: { id: client.id } },
     template: { connect: { id: template.id } },
     templateVersion: { connect: { id: template.currentVersion.id } },
@@ -521,40 +636,84 @@ export async function runAiGeneration(input: AiGenerateInput): Promise<{ setId: 
   let done = 0;
   let lastErr: unknown = null;
   const total = formats.length;
-  for (const fmt of formats) {
-    const fileName = posterFileName(slug, dateStr, fmt.slug);
-    try {
-      const buffer = await ai.generatePoster(prompt, fmt.width, fmt.height);
-      await storeBuffer(client, fmt, set.id, fileName, buffer, slug);
-      done += 1;
-      progressBus.publish(client.id, { type: 'poster', fileName, setSlug: slug, formatSlug: fmt.slug });
-    } catch (err) {
-      lastErr = err;
-      logger.error('AI render failed', { fileName, err: String(err) });
+  const renderResults: Array<{ formatId: string; success: boolean; error?: string }> = [];
+
+  try {
+    for (const fmt of formats) {
+      const fileName = posterFileName(slug, dateStr, fmt.slug);
+      try {
+        const buffer = await ai.generatePoster(prompt, fmt.width, fmt.height);
+        await storeBuffer(client, fmt, set.id, fileName, buffer, await uploadBuffer(client, fileName, buffer, slug));
+        renderResults.push({ formatId: fmt.id, success: true });
+        done += 1;
+        logger.info('AI format rendered successfully', { formatId: fmt.id, fileName, setId: set.id });
+        progressBus.publish(client.id, { type: 'poster', fileName, setSlug: slug, formatSlug: fmt.slug });
+      } catch (err) {
+        lastErr = err;
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        logger.error('AI render failed', { fileName, err: errorMessage, setId: set.id });
+        renderResults.push({ formatId: fmt.id, success: false, error: errorMessage });
+      }
+      progressBus.publish(client.id, { type: 'progress', done, total, sets: 1, setsDone: 0 });
     }
-    progressBus.publish(client.id, { type: 'progress', done, total, sets: 1, setsDone: 0 });
-  }
 
-  // If nothing rendered (e.g. bad key / unverified org), roll back the empty set
-  // and surface the real reason to the caller.
-  if (done === 0) {
-    // Record failed attempt (no credit deduction)
-    const errorMsg = lastErr instanceof Error ? lastErr.message : 'AI generation failed';
-    await recordFailedUsage(client.id, set.id, prompt, 'gpt-image-1', errorMsg, formats.length).catch((err) => {
-      logger.error('Failed to record failed AI usage', { err: String(err) });
+    // Determine final status
+    const successCount = renderResults.filter(r => r.success).length;
+    const failedResults = renderResults.filter(r => !r.success);
+
+    let finalStatus: 'pending' | 'partial' | 'failed';
+    if (successCount === renderResults.length) {
+      finalStatus = 'pending';
+      logger.info('All AI formats rendered successfully', { setId: set.id, formatCount: formats.length });
+    } else if (successCount > 0) {
+      finalStatus = 'partial';
+      logger.warn('Partial AI format rendering success', {
+        setId: set.id,
+        successful: successCount,
+        failed: failedResults.length,
+      });
+    } else {
+      finalStatus = 'failed';
+      logger.error('All AI formats failed to render', { setId: set.id, formatCount: formats.length });
+    }
+
+    // Store errors if any
+    if (failedResults.length > 0) {
+      const errors = failedResults.map(r => ({
+        formatId: r.formatId,
+        error: r.error || 'Unknown error',
+      }));
+      await posterSetRepo.update(set.id, {
+        renderErrors: JSON.stringify(errors),
+      });
+    }
+
+    // If nothing rendered, roll back the empty set and surface the reason
+    if (done === 0) {
+      const errorMsg = lastErr instanceof Error ? lastErr.message : 'AI generation failed';
+      await recordFailedUsage(client.id, set.id, prompt, 'gpt-image-1', errorMsg, formats.length).catch((err) => {
+        logger.error('Failed to record failed AI usage', { err: String(err) });
+      });
+      await posterSetRepo.delete(set.id).catch(() => {});
+      throw lastErr instanceof Error ? lastErr : new Error('AI generation failed');
+    }
+
+    // Record successful usage (deduct credits) — count only successful renders
+    await recordUsage(client.id, set.id, prompt, 'gpt-image-1', done).catch((err) => {
+      logger.error('Failed to record AI usage', { err: String(err) });
     });
-    await posterSetRepo.delete(set.id).catch(() => {});
-    throw lastErr instanceof Error ? lastErr : new Error('AI generation failed');
+
+    await posterSetRepo.updateStatus(set.id, finalStatus);
+    progressBus.publish(client.id, { type: 'done', total: done, sets: 1 });
+    return { setId: set.id, posters: done };
+  } catch (err) {
+    logger.error('Unexpected error in AI generation', {
+      setId: set.id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    await posterSetRepo.updateStatus(set.id, 'failed').catch(() => {});
+    throw err;
   }
-
-  // Record successful usage (deduct credits)
-  await recordUsage(client.id, set.id, prompt, 'gpt-image-1', done).catch((err) => {
-    logger.error('Failed to record AI usage', { err: String(err) });
-  });
-
-  await posterSetRepo.updateStatus(set.id, 'pending');
-  progressBus.publish(client.id, { type: 'done', total: done, sets: 1 });
-  return { setId: set.id, posters: done };
 }
 
 export interface RetryFailedFormatsInput {
@@ -649,7 +808,12 @@ export async function runInspirationGeneration(
   const sourceRowHash = `insp:${rowHash({ categoryId: category.id, prompt: userPrompt })}`;
   const dateStr = input.scheduledFor ? input.scheduledFor.toISOString().slice(0, 10) : 'undated';
 
-  const set = await posterSetRepo.create({
+  /**
+   * Issue #6 FIX: Atomic UPSERT by (clientId, sourceRowHash)
+   * Same atomic pattern ensures inspiration generation is idempotent.
+   * Multiple calls with same category+prompt safely reuse the set.
+   */
+  const set = await posterSetRepo.upsertByRowHash(client.id, sourceRowHash, {
     client: { connect: { id: client.id } },
     template: { connect: { id: template.id } },
     sourceRowHash,
@@ -672,38 +836,84 @@ export async function runInspirationGeneration(
   let done = 0;
   let lastErr: unknown = null;
   const total = formats.length;
-  for (const fmt of formats) {
-    const fileName = posterFileName(slug, dateStr, fmt.slug);
-    try {
-      const buffer = await ai.generatePosterFromRefs(prompt, refs, fmt.width, fmt.height);
-      await storeBuffer(client, fmt, set.id, fileName, buffer, slug);
-      done += 1;
-      progressBus.publish(client.id, { type: 'poster', fileName, setSlug: slug, formatSlug: fmt.slug });
-    } catch (err) {
-      lastErr = err;
-      logger.error('Inspiration render failed', { fileName, err: String(err) });
+  const renderResults: Array<{ formatId: string; success: boolean; error?: string }> = [];
+
+  try {
+    for (const fmt of formats) {
+      const fileName = posterFileName(slug, dateStr, fmt.slug);
+      try {
+        const buffer = await ai.generatePosterFromRefs(prompt, refs, fmt.width, fmt.height);
+        await storeBuffer(client, fmt, set.id, fileName, buffer, await uploadBuffer(client, fileName, buffer, slug));
+        renderResults.push({ formatId: fmt.id, success: true });
+        done += 1;
+        logger.info('Inspiration format rendered successfully', { formatId: fmt.id, fileName, setId: set.id });
+        progressBus.publish(client.id, { type: 'poster', fileName, setSlug: slug, formatSlug: fmt.slug });
+      } catch (err) {
+        lastErr = err;
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        logger.error('Inspiration render failed', { fileName, err: errorMessage, setId: set.id });
+        renderResults.push({ formatId: fmt.id, success: false, error: errorMessage });
+      }
+      progressBus.publish(client.id, { type: 'progress', done, total, sets: 1, setsDone: 0 });
     }
-    progressBus.publish(client.id, { type: 'progress', done, total, sets: 1, setsDone: 0 });
-  }
 
-  if (done === 0) {
-    // Record failed attempt (no credit deduction)
-    const errorMsg = lastErr instanceof Error ? lastErr.message : 'Inspiration generation failed';
-    await recordFailedUsage(client.id, set.id, prompt, 'gpt-image-1', errorMsg, formats.length).catch((err) => {
-      logger.error('Failed to record failed AI usage', { err: String(err) });
+    // Determine final status
+    const successCount = renderResults.filter(r => r.success).length;
+    const failedResults = renderResults.filter(r => !r.success);
+
+    let finalStatus: 'pending' | 'partial' | 'failed';
+    if (successCount === renderResults.length) {
+      finalStatus = 'pending';
+      logger.info('All inspiration formats rendered successfully', { setId: set.id, formatCount: formats.length });
+    } else if (successCount > 0) {
+      finalStatus = 'partial';
+      logger.warn('Partial inspiration format rendering success', {
+        setId: set.id,
+        successful: successCount,
+        failed: failedResults.length,
+      });
+    } else {
+      finalStatus = 'failed';
+      logger.error('All inspiration formats failed to render', { setId: set.id, formatCount: formats.length });
+    }
+
+    // Store errors if any
+    if (failedResults.length > 0) {
+      const errors = failedResults.map(r => ({
+        formatId: r.formatId,
+        error: r.error || 'Unknown error',
+      }));
+      await posterSetRepo.update(set.id, {
+        renderErrors: JSON.stringify(errors),
+      });
+    }
+
+    if (done === 0) {
+      // Record failed attempt (no credit deduction)
+      const errorMsg = lastErr instanceof Error ? lastErr.message : 'Inspiration generation failed';
+      await recordFailedUsage(client.id, set.id, prompt, 'gpt-image-1', errorMsg, formats.length).catch((err) => {
+        logger.error('Failed to record failed AI usage', { err: String(err) });
+      });
+      await posterSetRepo.delete(set.id).catch(() => {});
+      throw lastErr instanceof Error ? lastErr : new Error('Inspiration generation failed');
+    }
+
+    // Record successful usage (deduct credits) — count only successful renders
+    await recordUsage(client.id, set.id, prompt, 'gpt-image-1', done).catch((err) => {
+      logger.error('Failed to record AI usage', { err: String(err) });
     });
-    await posterSetRepo.delete(set.id).catch(() => {});
-    throw lastErr instanceof Error ? lastErr : new Error('Inspiration generation failed');
+
+    await posterSetRepo.updateStatus(set.id, finalStatus);
+    progressBus.publish(client.id, { type: 'done', total: done, sets: 1 });
+    return { setId: set.id, posters: done };
+  } catch (err) {
+    logger.error('Unexpected error in inspiration generation', {
+      setId: set.id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    await posterSetRepo.updateStatus(set.id, 'failed').catch(() => {});
+    throw err;
   }
-
-  // Record successful usage (deduct credits)
-  await recordUsage(client.id, set.id, prompt, 'gpt-image-1', done).catch((err) => {
-    logger.error('Failed to record AI usage', { err: String(err) });
-  });
-
-  await posterSetRepo.updateStatus(set.id, 'pending');
-  progressBus.publish(client.id, { type: 'done', total: done, sets: 1 });
-  return { setId: set.id, posters: done };
 }
 
 /**
@@ -747,73 +957,102 @@ export async function retryFailedFormats(input: RetryFailedFormatsInput): Promis
   let done = 0;
   const renderResults: Array<{ formatId: string; success: boolean; error?: string }> = [];
 
-  for (const fmt of formats) {
-    const fileName = posterFileName('retry', new Date().toISOString().slice(0, 10), fmt.slug);
-    try {
-      const buffer = aiPrompt
-        ? await ai.generatePoster(aiPrompt, fmt.width, fmt.height)
-        : await renderPoster((set.dataJson as any) || {}, {
-            width: fmt.width,
-            height: fmt.height,
-            style,
-            safeZone: safe,
-          });
+  try {
+    for (const fmt of formats) {
+      const fileName = posterFileName('retry', new Date().toISOString().slice(0, 10), fmt.slug);
+      try {
+        const buffer = aiPrompt
+          ? await ai.generatePoster(aiPrompt, fmt.width, fmt.height)
+          : await renderPoster((set.dataJson as any) || {}, {
+              width: fmt.width,
+              height: fmt.height,
+              style,
+              safeZone: safe,
+            });
 
-      await storeBuffer(client, fmt, set.id, fileName, buffer, 'retry');
-      renderResults.push({ formatId: fmt.id, success: true });
-      done += 1;
-      progressBus.publish(client.id, { type: 'poster', fileName, setSlug: 'retry', formatSlug: fmt.slug });
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : String(err);
-      logger.warn('Format retry failed', { formatId: fmt.id, error: errorMessage });
-      renderResults.push({ formatId: fmt.id, success: false, error: errorMessage });
+        await storeBuffer(client, fmt, set.id, fileName, buffer, await uploadBuffer(client, fileName, buffer, 'retry'));
+        renderResults.push({ formatId: fmt.id, success: true });
+        done += 1;
+        logger.info('Format retry rendered successfully', { formatId: fmt.id, fileName, setId: set.id });
+        progressBus.publish(client.id, { type: 'poster', fileName, setSlug: 'retry', formatSlug: fmt.slug });
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        logger.warn('Format retry failed', { formatId: fmt.id, error: errorMessage, setId: set.id });
+        renderResults.push({ formatId: fmt.id, success: false, error: errorMessage });
+      }
     }
+
+    // Determine new status
+    const successCount = renderResults.filter(r => r.success).length;
+    const failedResults = renderResults.filter(r => !r.success);
+    let newStatus: 'pending' | 'partial' | 'failed';
+
+    if (successCount === renderResults.length) {
+      // All formats retried successfully
+      newStatus = 'pending';
+      // Clear renderErrors since all succeeded now
+      await posterSetRepo.update(set.id, { renderErrors: null });
+      logger.info('All retry formats succeeded, renderErrors cleared', { posterSetId: set.id });
+    } else if (successCount > 0) {
+      // Some still failing
+      newStatus = 'partial';
+      const errors = failedResults.map(r => ({
+        formatId: r.formatId,
+        error: r.error || 'Unknown error',
+      }));
+      await posterSetRepo.update(set.id, { renderErrors: JSON.stringify(errors) });
+      logger.info('Partial retry success', { posterSetId: set.id, succeeded: successCount, failed: failedResults.length });
+    } else {
+      // All still failing
+      newStatus = 'failed';
+      const errors = failedResults.map(r => ({
+        formatId: r.formatId,
+        error: r.error || 'Unknown error',
+      }));
+      await posterSetRepo.update(set.id, { renderErrors: JSON.stringify(errors) });
+      logger.error('All retry formats still failing', { posterSetId: set.id, formatCount: formats.length });
+    }
+
+    await posterSetRepo.updateStatus(set.id, newStatus);
+    progressBus.publish(client.id, { type: 'done', total: done, sets: 1 });
+
+    logger.info('Format retry completed', { posterSetId: set.id, status: newStatus, successCount });
+    return { posters: done };
+  } catch (err) {
+    logger.error('Unexpected error in retry operation', {
+      posterSetId: set.id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    await posterSetRepo.updateStatus(set.id, 'failed').catch(() => {});
+    throw err;
   }
-
-  // Determine new status
-  const successCount = renderResults.filter(r => r.success).length;
-  let newStatus: 'pending' | 'partial' | 'failed';
-
-  if (successCount === renderResults.length) {
-    // All formats retried successfully
-    newStatus = 'pending';
-    // Clear renderErrors since all succeeded now
-    await posterSetRepo.update(set.id, { renderErrors: null });
-    logger.info('All retry formats succeeded, renderErrors cleared', { posterSetId: set.id });
-  } else if (successCount > 0) {
-    // Some still failing
-    newStatus = 'partial';
-    const errors = renderResults.filter(r => !r.success).map(r => ({
-      formatId: r.formatId,
-      error: r.error || 'Unknown error',
-    }));
-    await posterSetRepo.update(set.id, { renderErrors: JSON.stringify(errors) });
-    logger.info('Partial retry success', { posterSetId: set.id, succeeded: successCount });
-  } else {
-    // All still failing
-    newStatus = 'failed';
-  }
-
-  await posterSetRepo.updateStatus(set.id, newStatus);
-  progressBus.publish(client.id, { type: 'done', total: done, sets: 1 });
-
-  return { posters: done };
 }
 
-/** Persist a rendered poster buffer: Drive (best-effort) + local cache + DB. */
-async function storeBuffer(
+/** Where a rendered buffer ended up before any database row exists for it. */
+interface UploadOutcome {
+  driveResult: drive.DriveUploadResult | null;
+  backupLocation: string;
+  backupReason: string | null;
+}
+
+/**
+ * Best-effort Drive upload for a rendered buffer.
+ *
+ * Deliberately DB-free: this is a network call to Google that routinely takes
+ * seconds, and it must not run inside a Prisma interactive transaction (whose
+ * default budget is 5s) or the transaction expires and every poster write in it
+ * is rolled back. Callers upload first, then persist.
+ */
+async function uploadBuffer(
   client: Client,
-  fmt: SocialFormat,
-  setId: string,
   fileName: string,
   buffer: Buffer,
   slug: string,
-) {
+): Promise<UploadOutcome> {
   let driveResult: drive.DriveUploadResult | null = null;
   let backupLocation = 'cache_only';
   let backupReason: string | null = null;
 
-  // 1. Try Drive upload (with retries)
   if (client.driveFolderId) {
     try {
       const d = new Date();
@@ -830,35 +1069,161 @@ async function storeBuffer(
         logger.info('Drive upload succeeded', { fileName, fileId: driveResult.fileId });
       }
     } catch (err) {
-      backupReason = `Drive upload failed: ${err instanceof Error ? err.message : String(err)}`;
-      logger.warn('Drive upload failed, using cache only', { fileName, error: backupReason });
+      // Classify the Drive upload error
+      const classified = classifyDriveError(err, 'drive_upload');
+      backupReason = classified.message;
+
+      logger.warn('Drive upload failed, using cache fallback', {
+        fileName,
+        error: classified.message,
+        errorType: classified.type,
+        errorCategory: classified.category,
+        retryable: classified.retryable,
+        userMessage: classified.userMessage,
+      });
+
+      backupLocation = 'cache_only';
     }
   }
 
-  // 2. Always keep local cache copy for fast serving + Evolution fetches
-  let cachePath: string | null = null;
-  try {
-    cachePath = await cache.put(client.id, setId, buffer);
-  } catch (err) {
-    backupLocation = 'failed';
-    backupReason = `Cache write failed: ${err instanceof Error ? err.message : String(err)}`;
-    logger.error('Could not store poster in cache', { fileName, error: backupReason });
-    throw new Error(`Could not store poster: ${backupReason}`);
-  }
+  return { driveResult, backupLocation, backupReason };
+}
 
-  // 3. Create poster record with explicit backup location
-  const poster = await posterRepo.upsertRender(setId, client.id, fmt.id, {
+/**
+ * Persist an already-uploaded poster buffer: DB row + local cache.
+ *
+ * Fast enough to sit inside a transaction — the slow Drive round trip has
+ * already happened in uploadBuffer().
+ *
+ * @param tx - Optional Prisma transaction client. If provided, all DB operations use this
+ *             transaction, ensuring atomic all-or-nothing semantics with parent operation.
+ *             Inside a transaction, the tx parameter is Omit<PrismaClient, ...> but has same interface.
+ */
+async function storeBuffer(
+  client: Client,
+  fmt: SocialFormat,
+  setId: string,
+  fileName: string,
+  buffer: Buffer,
+  upload: UploadOutcome,
+  tx?: any, // Transaction client or PrismaClient
+) {
+  // Use provided transaction client, or fall back to global prisma
+  const dbClient = tx || prisma;
+  const { driveResult } = upload;
+  let { backupLocation, backupReason } = upload;
+
+  // 2. Create poster record first to get posterId for cache key (using tx if provided)
+  logger.info('[DIAGNOSTIC] Creating poster record with transaction', {
+    setId,
+    clientId: client.id,
+    formatId: fmt.id,
     fileName,
     width: fmt.width,
     height: fmt.height,
     fileSizeBytes: buffer.length,
-    driveFileId: driveResult?.fileId,
-    driveViewUrl: driveResult?.webViewLink,
-    driveDownloadUrl: driveResult?.webContentLink,
+    driveFileId: driveResult?.fileId || null,
     backupLocation,
-    backupReason,
+    usingTransaction: !!tx,
   });
 
-  // 4. Store cache path
-  await posterRepo.setCachePath(poster.id, cachePath);
+  let poster;
+  try {
+    poster = await dbClient.poster.upsert({
+      where: { setId_formatId: { setId, formatId: fmt.id } },
+      create: {
+        set: { connect: { id: setId } },
+        client: { connect: { id: client.id } },
+        format: { connect: { id: fmt.id } },
+        status: 'pending',
+        fileName,
+        width: fmt.width,
+        height: fmt.height,
+        fileSizeBytes: buffer.length,
+        driveFileId: driveResult?.fileId || null,
+        driveViewUrl: driveResult?.webViewLink || null,
+        driveDownloadUrl: driveResult?.webContentLink || null,
+        backupLocation,
+        backupReason,
+      },
+      update: {
+        status: 'pending',
+        fileName,
+        width: fmt.width,
+        height: fmt.height,
+        fileSizeBytes: buffer.length,
+        driveFileId: driveResult?.fileId || null,
+        driveViewUrl: driveResult?.webViewLink || null,
+        driveDownloadUrl: driveResult?.webContentLink || null,
+        backupLocation,
+        backupReason,
+      },
+    });
+    logger.info('[DIAGNOSTIC] Poster record created with transaction', {
+      posterId: poster.id,
+      usingTransaction: !!tx,
+    });
+  } catch (err) {
+    logger.error('[DIAGNOSTIC] Poster upsert FAILED', {
+      setId,
+      clientId: client.id,
+      formatId: fmt.id,
+      fileName,
+      errorType: err instanceof Error ? err.constructor.name : typeof err,
+      errorMessage: err instanceof Error ? err.message : String(err),
+      errorCode: (err as any)?.code || (err as any)?.meta?.code || 'UNKNOWN',
+      errorStack: err instanceof Error ? err.stack : undefined,
+      prismaMetadata: (err as any)?.meta || (err as any)?.cause || undefined,
+    });
+    throw err;
+  }
+
+  // 3. Always keep local cache copy for fast serving + Evolution fetches
+  let cachePath: string | null = null;
+  try {
+    cachePath = await cache.put(client.id, poster.id, buffer);
+  } catch (err) {
+    backupLocation = 'failed';
+    backupReason = `Cache write failed: ${err instanceof Error ? err.message : String(err)}`;
+
+    logger.error('[BACKUP_TRACKING] Cache storage failed (poster is undeliverable)', {
+      posterId: poster.id,
+      fileName,
+      error: backupReason,
+    });
+
+    try {
+      await dbClient.poster.update({
+        where: { id: poster.id },
+        data: {
+          backupLocation: 'failed',
+          backupReason,
+          backedUpAt: new Date(),
+        },
+      });
+    } catch (updateErr) {
+      logger.error('[BACKUP_TRACKING] Failed to mark poster as failed', {
+        posterId: poster.id,
+        error: updateErr instanceof Error ? updateErr.message : String(updateErr),
+      });
+    }
+
+    throw new Error(`Could not store poster in cache: ${backupReason}`);
+  }
+
+  // 4. Store cache path and backup timestamp in database (using tx if provided)
+  try {
+    await dbClient.poster.update({
+      where: { id: poster.id },
+      data: {
+        localCachePath: cachePath,
+        backedUpAt: new Date(),
+      },
+    });
+  } catch (err) {
+    logger.warn('[BACKUP_TRACKING] Failed to record cache path', {
+      posterId: poster.id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }

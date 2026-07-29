@@ -78,10 +78,12 @@ function NLInput({
 /* ===== Suggestion Card ===== */
 function SuggestionCard({
   suggestion,
-  onApply
+  onApply,
+  isApplied = false
 }: {
   suggestion: Suggestion;
   onApply: (id: string) => void;
+  isApplied?: boolean;
 }) {
   const categoryIcons: Record<string, string> = {
     design: 'palette',
@@ -102,10 +104,11 @@ function SuggestionCard({
       style={{
         padding: 12,
         borderRadius: 'var(--radius)',
-        border: '1px solid var(--line)',
-        background: 'var(--surface)',
+        border: isApplied ? '1px solid var(--brand)' : '1px solid var(--line)',
+        background: isApplied ? 'color-mix(in oklab, var(--brand) 10%, transparent)' : 'var(--surface)',
         display: 'flex',
-        gap: 12
+        gap: 12,
+        transition: 'all 0.2s'
       }}
     >
       {/* Icon */}
@@ -182,12 +185,25 @@ function SuggestionCard({
           {suggestion.priority}
         </div>
         <button
-          className="btn btn-secondary btn-sm"
           onClick={() => onApply(suggestion.id)}
-          style={{ fontSize: 10, padding: '4px 8px', width: 'fit-content' }}
+          style={{
+            fontSize: 10,
+            padding: '6px 10px',
+            width: 'fit-content',
+            borderRadius: 'var(--radius-sm)',
+            border: 'none',
+            fontWeight: 600,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            transition: 'all 0.2s',
+            background: isApplied ? 'var(--brand)' : 'var(--line)',
+            color: isApplied ? '#fff' : 'var(--ink)'
+          }}
         >
           <Icon name="check" size={12} />
-          Apply
+          {isApplied ? 'Applied' : 'Apply'}
         </button>
       </div>
     </div>
@@ -266,7 +282,7 @@ function DesignMetricsDisplay() {
 }
 
 /* ===== Applied Suggestions History ===== */
-function SuggestionsHistory({ appliedIds }: { appliedIds: Set<string> }) {
+function SuggestionsHistory({ appliedIds, onRemove }: { appliedIds: Set<string>; onRemove: (id: string) => void }) {
   const applied = MOCK_SUGGESTIONS.filter(s => appliedIds.has(s.id));
 
   if (applied.length === 0) {
@@ -281,22 +297,48 @@ function SuggestionsHistory({ appliedIds }: { appliedIds: Set<string> }) {
 
   return (
     <Card title={`Applied Suggestions (${applied.length})`} sub="Successfully applied changes">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '400px', overflowY: 'auto' }}>
         {applied.map((s) => (
           <div
             key={s.id}
             style={{
               padding: 10,
               borderRadius: 'var(--radius-sm)',
-              background: 'var(--background-secondary-subtle)',
+              background: 'color-mix(in oklab, var(--brand) 10%, transparent)',
+              border: '1px solid var(--brand)',
               display: 'flex',
               gap: 8,
               alignItems: 'center',
-              fontSize: 12
+              fontSize: 12,
+              transition: 'all 0.2s'
             }}
           >
-            <Icon name="check" size={14} style={{ color: '#1F9D6B', flex: 'none' }} />
-            <div style={{ flex: 1, color: 'var(--ink)' }}>{s.title}</div>
+            <Icon name="check" size={14} style={{ color: 'var(--brand)', flex: 'none' }} />
+            <div style={{ flex: 1, color: 'var(--ink)' }}>
+              <div style={{ fontWeight: 600, marginBottom: 2 }}>{s.title}</div>
+              <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{s.description}</div>
+            </div>
+            <button
+              onClick={() => onRemove(s.id)}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--ink-3)',
+                cursor: 'pointer',
+                padding: '4px',
+                borderRadius: '4px',
+                display: 'flex',
+                alignItems: 'center',
+                fontSize: 11,
+                fontWeight: 600,
+                flex: 'none'
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--line)')}
+              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+            >
+              <Icon name="x" size={14} />
+              Undo
+            </button>
           </div>
         ))}
       </div>
@@ -306,7 +348,14 @@ function SuggestionsHistory({ appliedIds }: { appliedIds: Set<string> }) {
 
 /* ===== Main AI Assistant Sidebar ===== */
 export function AIAssistantSidebar() {
-  const [appliedSuggestions, setAppliedSuggestions] = useState<Set<string>>(new Set());
+  const [appliedSuggestions, setAppliedSuggestions] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem('appliedSuggestions');
+      return saved ? new Set(JSON.parse(saved)) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
   const [isGenerating, setIsGenerating] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'design' | 'brand' | 'engagement' | 'platform'>('all');
 
@@ -318,6 +367,8 @@ export function AIAssistantSidebar() {
       newApplied.add(suggestionId);
     }
     setAppliedSuggestions(newApplied);
+    // Persist to localStorage
+    localStorage.setItem('appliedSuggestions', JSON.stringify(Array.from(newApplied)));
   };
 
   const handleSubmitNL = (text: string) => {
@@ -375,6 +426,7 @@ export function AIAssistantSidebar() {
                 key={suggestion.id}
                 suggestion={suggestion}
                 onApply={handleApply}
+                isApplied={appliedSuggestions.has(suggestion.id)}
               />
             ))}
           </div>
@@ -385,7 +437,7 @@ export function AIAssistantSidebar() {
       <DesignMetricsDisplay />
 
       {/* Applied Suggestions History */}
-      <SuggestionsHistory appliedIds={appliedSuggestions} />
+      <SuggestionsHistory appliedIds={appliedSuggestions} onRemove={handleApply} />
 
       {/* Quick Actions */}
       <Card title="Quick Actions" sub="Powerful design improvements">

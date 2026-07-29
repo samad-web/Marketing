@@ -373,7 +373,10 @@ export class StyleEngineService {
       throw new Error(`Style with id "${id}" already exists`);
     }
 
+    // The derived id must be persisted — the duplicate check above looks styles
+    // up by it, so letting Prisma default to a cuid would make that check dead.
     return this.presetService.createStylePreset({
+      id,
       name: data.name,
       description: data.description,
       colorTone: data.colorTone,
@@ -381,7 +384,7 @@ export class StyleEngineService {
       composition: data.composition,
       promptKeywords: data.promptKeywords || [],
       applicableIndustries: data.applicableIndustries || [],
-    } as any); // Use 'as any' to bypass Prisma type constraints for id field
+    } as any); // 'as any': createStylePreset's type omits the id we set deliberately
   }
 
   getStyleDescription(style: StylePreset): {

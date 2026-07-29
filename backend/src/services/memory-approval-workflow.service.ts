@@ -5,6 +5,7 @@
  */
 import { prisma } from '../lib/prisma.js';
 import { logger } from '../lib/logger.js';
+import { auditDetails } from '../lib/audit-details.js';
 import { contextCache } from './context-cache.service.js';
 
 export type MemoryApprovalState = 'pending' | 'approved' | 'rejected' | 'ignored';
@@ -103,7 +104,7 @@ export class MemoryApprovalWorkflow {
       throw new Error('Approval request not found');
     }
 
-    const details = JSON.parse(approval.details as any);
+    const details = auditDetails(approval.details);
     const memoryId = details.memoryId;
 
     // Activate/confirm the memory
@@ -172,7 +173,7 @@ export class MemoryApprovalWorkflow {
       throw new Error('Approval request not found');
     }
 
-    const details = JSON.parse(approval.details as any);
+    const details = auditDetails(approval.details);
     const memoryId = details.memoryId;
 
     // Deactivate the memory
@@ -236,7 +237,7 @@ export class MemoryApprovalWorkflow {
       throw new Error('Approval request not found');
     }
 
-    const details = JSON.parse(approval.details as any);
+    const details = auditDetails(approval.details);
 
     // Update approval status
     await prisma.auditEvent.update({
@@ -282,7 +283,7 @@ export class MemoryApprovalWorkflow {
     });
 
     return events.map(e => {
-      const details = JSON.parse(e.details as any);
+      const details = auditDetails(e.details);
       return {
         id: e.id,
         clientId,
@@ -312,7 +313,7 @@ export class MemoryApprovalWorkflow {
 
     if (!event) return null;
 
-    const details = JSON.parse(event.details as any);
+    const details = auditDetails(event.details);
     return {
       id: event.id,
       clientId,
@@ -344,7 +345,7 @@ export class MemoryApprovalWorkflow {
     });
 
     return events.map(e => {
-      const details = JSON.parse(e.details as any);
+      const details = auditDetails(e.details);
       return {
         id: e.id,
         clientId,
@@ -380,7 +381,7 @@ export class MemoryApprovalWorkflow {
     let autoApproved = 0;
 
     for (const event of ignoredEvents) {
-      const details = JSON.parse(event.details as any);
+      const details = auditDetails(event.details);
 
       // Mark as auto-approved
       await prisma.auditEvent.update({

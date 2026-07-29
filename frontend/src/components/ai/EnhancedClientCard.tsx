@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAsync } from '../../lib/useAsync';
 import { useApp } from '../../lib/appContext';
+import { api } from '../../lib/api';
 import { Icon } from '../Icon';
 import { clientColor } from '../../lib/data';
 import { ExpandableSection } from './ExpandableSection';
@@ -20,8 +21,10 @@ export function EnhancedClientCard({
   clientSlug,
   onOpenClient,
 }: EnhancedClientCardProps) {
-  const { toast } = useApp();
+  const { toast, refetchClients } = useApp();
   const [showAISection, setShowAISection] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const profileState = useAsync(
     async () => {
@@ -55,6 +58,21 @@ export function EnhancedClientCard({
     }
   };
 
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await api.archiveClient(clientId);
+      toast(`"${clientName}" deleted`);
+      setShowDeleteConfirm(false);
+      await refetchClients();
+    } catch (error: any) {
+      console.error('Delete error:', error);
+      toast(error.message || 'Error deleting client');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <button
       onClick={onOpenClient}
@@ -79,6 +97,54 @@ export function EnhancedClientCard({
         (e.currentTarget as HTMLElement).style.boxShadow = 'none';
       }}
     >
+      {/* Delete Confirmation Dialog */}
+      {showDeleteConfirm && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 300,
+            background: 'rgba(0,0,0,0.45)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: 20,
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: 'min(320px, 90vw)',
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
+            <div style={{ fontWeight: 700, fontSize: 15 }}>Delete client?</div>
+            <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>
+              Are you sure you want to delete "{clientName}"? This cannot be undone.
+            </div>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button
+                className="btn btn-ghost"
+                onClick={() => setShowDeleteConfirm(false)}
+                disabled={deleting}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-error"
+                onClick={handleDelete}
+                disabled={deleting}
+              >
+                {deleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header: Avatar + Name + AI Badge */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 11, width: '100%' }}>
         <div
@@ -127,6 +193,32 @@ export function EnhancedClientCard({
           </div>
         </div>
         <Icon name="arrowRight" size={16} style={{ color: 'var(--ink-3)', flex: 'none' }} />
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowDeleteConfirm(true);
+          }}
+          style={{
+            background: 'transparent',
+            border: 'none',
+            padding: '4px',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: '4px',
+            flex: 'none',
+          }}
+          onMouseEnter={(e) => {
+            (e.currentTarget as HTMLElement).style.background = 'color-mix(in oklab, red 10%, transparent)';
+          }}
+          onMouseLeave={(e) => {
+            (e.currentTarget as HTMLElement).style.background = 'transparent';
+          }}
+          title="Delete client"
+        >
+          <Icon name="archive" size={14} style={{ color: 'var(--ink-3)' }} />
+        </button>
       </div>
 
       {/* Brand Profile Section */}

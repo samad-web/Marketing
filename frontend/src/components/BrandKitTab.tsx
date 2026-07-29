@@ -66,20 +66,30 @@ const MOCK_BRAND: BrandKit = {
 };
 
 // Section: Brand Identity
-function BrandIdentitySection({ brand }: { brand: BrandKit }) {
+function BrandIdentitySection({ brand, onUpdate }: { brand: BrandKit; onUpdate: (updates: Partial<BrandKit>) => void }) {
   return (
     <Card title="Brand Identity" sub="Core brand definition">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* Brand Name */}
         <div>
           <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6, display: 'block' }}>Brand Name</label>
-          <input type="text" value={brand.identity.name} readOnly style={{ width: '100%', height: 40, padding: '0 12px', borderRadius: 10, border: '1px solid var(--line-2)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13.5 }} />
+          <input
+            type="text"
+            value={brand.identity.name}
+            onChange={(e) => onUpdate({ ...brand, identity: { ...brand.identity, name: e.target.value } })}
+            style={{ width: '100%', height: 40, padding: '0 12px', borderRadius: 10, border: '1px solid var(--line-2)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13.5 }}
+          />
         </div>
 
         {/* Tagline */}
         <div>
           <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 6, display: 'block' }}>Tagline</label>
-          <input type="text" value={brand.identity.tagline} readOnly style={{ width: '100%', height: 40, padding: '0 12px', borderRadius: 10, border: '1px solid var(--line-2)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13.5 }} />
+          <input
+            type="text"
+            value={brand.identity.tagline}
+            onChange={(e) => onUpdate({ ...brand, identity: { ...brand.identity, tagline: e.target.value } })}
+            style={{ width: '100%', height: 40, padding: '0 12px', borderRadius: 10, border: '1px solid var(--line-2)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13.5 }}
+          />
         </div>
 
         {/* Values */}
@@ -227,18 +237,29 @@ function BrandVoiceSection({ brand }: { brand: BrandKit }) {
 }
 
 // Section: Export
-function ExportSection() {
+function ExportSection({ brand }: { brand: BrandKit }) {
+  const handleExport = () => {
+    const content = JSON.stringify(brand, null, 2);
+    const blob = new Blob([content], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `brand-kit-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <Card title="Export & Sharing" sub="Download brand guidelines">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--background-secondary-subtle)' }}>
         <Icon name="download" size={20} style={{ color: 'var(--brand)', flex: 'none' }} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>Export Brand Kit</div>
-          <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 2 }}>Download as PDF for sharing with team and partners</div>
+          <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 2 }}>Download as JSON for sharing with team and partners</div>
         </div>
-        <button className="btn btn-primary btn-sm" onClick={() => null}>
+        <button className="btn btn-primary btn-sm" onClick={handleExport}>
           <Icon name="download" size={14} />
-          Export PDF
+          Export JSON
         </button>
       </div>
     </Card>
@@ -246,13 +267,39 @@ function ExportSection() {
 }
 
 export function BrandKitTab() {
+  const [brand, setBrand] = useState<BrandKit>(MOCK_BRAND);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const handleUpdate = (updates: Partial<BrandKit>) => {
+    setBrand((prev) => ({ ...prev, ...updates }));
+  };
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      // TODO: Add API call to save brand kit
+      // await api.updateBrandKit(brand);
+      console.log('Brand Kit saved:', brand);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--gap)' }}>
-      <BrandIdentitySection brand={MOCK_BRAND} />
-      <ColorPaletteSection brand={MOCK_BRAND} />
-      <TypographySection brand={MOCK_BRAND} />
-      <BrandVoiceSection brand={MOCK_BRAND} />
-      <ExportSection />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
+        <button className="btn btn-secondary btn-sm" disabled={isSaving}>
+          Discard
+        </button>
+        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={isSaving}>
+          {isSaving ? 'Saving...' : 'Save Changes'}
+        </button>
+      </div>
+      <BrandIdentitySection brand={brand} onUpdate={handleUpdate} />
+      <ColorPaletteSection brand={brand} />
+      <TypographySection brand={brand} />
+      <BrandVoiceSection brand={brand} />
+      <ExportSection brand={brand} />
     </div>
   );
 }

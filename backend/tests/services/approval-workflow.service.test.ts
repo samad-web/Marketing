@@ -3,7 +3,10 @@ import { ApprovalWorkflowService, ApprovalStage } from '../../src/services/appro
 import { prisma } from '../../src/lib/prisma.js';
 import { NotFoundError, ConflictError } from '../../src/lib/errors.js';
 
-vi.mock('../../src/lib/prisma.js');
+vi.mock('../../src/lib/prisma.js', async () => {
+  const { createPrismaMock } = await import('../helpers/prisma-mock.js');
+  return { prisma: createPrismaMock(), ensurePrismaConnected: vi.fn() };
+});
 vi.mock('../../src/lib/logger.js');
 vi.mock('../../src/lib/audit-logger.js');
 vi.mock('../../src/services/notification.service.js');

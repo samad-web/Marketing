@@ -300,19 +300,18 @@ describe('BrandOverlayService', () => {
 
   describe('XML Escaping', () => {
     it('should properly escape XML entities in text', () => {
-      const text = 'Test & < > " \'';
-      const textElement = {
-        id: 'test',
-        content: text,
-        position: 'top' as const,
-        color: '#FFFFFF',
-      };
+      // Text goes into an SVG <text> node, so every XML metacharacter must be
+      // entity-encoded or the overlay markup breaks (or injects).
+      const escaped = (service as any).escapeXml('Test & < > " \'');
 
-      const validation = BrandElementsSchema.parse({
-        textElements: [textElement],
-      });
+      expect(escaped).toBe('Test &amp; &lt; &gt; &quot; &apos;');
+      expect(escaped).not.toMatch(/[<>"']/);
+    });
 
-      expect(validation.isValid).toBe(true);
+    it('should escape ampersands before other entities', () => {
+      // Order matters: escaping & last would double-encode the & in &lt;
+      expect((service as any).escapeXml('<')).toBe('&lt;');
+      expect((service as any).escapeXml('&lt;')).toBe('&amp;lt;');
     });
   });
-};
+});

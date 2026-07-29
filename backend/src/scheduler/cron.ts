@@ -1,13 +1,14 @@
 import cron from 'node-cron';
 import { posterSetRepo, assetScheduleRepo } from '../repositories/index.js';
-import { dispatchQueue } from '../lib/queue.js';
+import { dispatchQueue, cachePruneQueue } from '../lib/queue.js';
 import { occurrenceKey } from '../lib/crypto.js';
 import { nextFire } from '../services/scheduler.service.js';
-import * as cache from '../services/cache.service.js';
 import { logger } from '../lib/logger.js';
 import type { Frequency } from '@poster/shared';
 
 const RECOVERY_WINDOW_MS = 30 * 60 * 1000; // 30 minutes: dispatch if <= this late
+
+let cronTasks: Array<{ stop: () => void }> = [];
 
 /**
  * node-cron tick: every minute, enqueue any poster set due now (or overdue from
@@ -21,7 +22,8 @@ const RECOVERY_WINDOW_MS = 30 * 60 * 1000; // 30 minutes: dispatch if <= this la
  * - Never block cron, never duplicate occurrences
  */
 export function startCron() {
-  cron.schedule('* * * * *', async () => {
+  // Track all cron tasks for graceful shutdown
+  const dispatchTask = cron.schedule('* * * * *', async () => {
     const now = new Date();
     const due = await posterSetRepo.due(new Date(now.getTime() + 60_000));
     for (const set of due) {
@@ -118,16 +120,35 @@ export function startCron() {
     }
   });
 
-  // cache prune — hourly (fire-and-forget to avoid blocking)
-  cron.schedule('0 * * * *', () => {
-    cache.prune()
-      .then((removed) => {
-        if (removed) logger.info('cache pruned', { removed });
-      })
-      .catch((err) => {
-        logger.error('cache prune failed', { err: String(err) });
-      });
+  cronTasks.push(dispatchTask);
+
+  // Cache prune — hourly (enqueued as background job, non-blocking)
+  const pruneTask = cron.schedule('0 * * * *', async () => {
+    try {
+      await cachePruneQueue.add(
+        'prune',
+        { reason: 'scheduled hourly' },
+        { jobId: `cache-prune-${Date.now()}`, removeOnComplete: { age: 3600 } }, // keep for 1 hour
+      );
+      logger.info('cache prune job enqueued');
+    } catch (err) {
+      logger.error('failed to enqueue cache prune job', { err: String(err) });
+    }
   });
 
+  cronTasks.push(pruneTask);
+
   logger.info('Cron scheduler started');
+}
+
+/**
+ * Stop all cron jobs gracefully during shutdown
+ */
+export async function stopCron(): Promise<void> {
+  logger.info('Stopping cron tasks', { count: cronTasks.length });
+  for (const task of cronTasks) {
+    task.stop();
+  }
+  cronTasks = [];
+  logger.info('All cron tasks stopped');
 }
